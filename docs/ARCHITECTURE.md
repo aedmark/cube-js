@@ -1,0 +1,22 @@
+# Architecture
+
+The browser loads static HTML and CSS and runs one Three.js renderer routed through an HDR WebGL2 post-processing pipeline (`src/cinema.mjs`) with ACES Filmic tone mapping, separable bloom, anamorphic streaks, and procedural PMREM reflections. The overview uses an instanced mesh with per-instance emissive glow and procedural PBR panel maps to represent up to 17,576 rooms, plus a holographic selection reticle and optional prime-power hazard scan. The interior reuses dual six-sided backlit PBR chamber rigs built in `src/chamber.mjs` with hinged hatch leaves, `src/traps.mjs` hazard mechanisms, shadow-casting lighting, and atmospheric dust so hatch crossings animate through the connecting doorway between adjacent rooms. The lattice module serves both views.
+
+## Interfaces and invariants
+
+- `src/lattice.mjs` uses 1-based [X, Y, Z] coordinates. The cutaway retains coordinates from 1 through the selected layer on one axis. The renderer maps these coordinates to Three.js as [Y, Z, X], making Cube Z vertical and Cube +Y the side wall where the bridge docks. The same mapping serves positions, wireframe cuts, orientation labels, and hatch normals.
+- Both Three.js scenes use feet. `ROOM_SIZE_FEET` sets the 15.5-foot lattice slot pitch (403-foot lattice, 434-foot shell with one slot of clearance on each face). `INTERIOR_SIZE_FEET` sets the 14-foot clear span between opposing chamber panels, leaving 0.75-foot structural wall hulls per room and a 1.5-foot mechanical crawlspace between opposing hatch doors (`D-019`). See D-014 for source precedence.
+- Hatch indices 0 through 5 represent −X, +X, −Y, +Y, −Z, +Z. Interior crossings change one coordinate by one and animate through Door A, the 1.5-foot crawlspace plaque, and Door B. Outer-edge hatches open Door A onto a dark 15.5-foot exterior shell void (`NO ADJACENT ROOM`, close-only, `D-022`).
+- Full-screen mode sizes the same canvas to the viewport and overlays the controls. It preserves the room and active camera. The resize observer fits the renderer and both camera projections to the canvas aspect ratio.
+- Pointer lock targets the canvas in focused first-person play. The same camera rotation handles captured mouse movement, drag, and arrow keys. Overview, window blur, and Escape release capture.
+- The overview draws the full lattice envelope around cutaways. Its scale bar and world-axis marker derive from the orthographic camera. Wireframe draws one line per row, column, or shaft boundary and uses the same cut limits and picking grid as solid view.
+- Presentation uses the same renderer for the shell survey, fixed markers for decoded sample slots, room inspection, synchronized shifts with cutaways drawn from the same occupancy frames, bridge docking, and exit alignment. It reads the motion frames without advancing the manual timeline and restores the prior camera, room, cut, and playback state when stopped.
+- The bridge prototype reuses the viewer canvas with a dedicated camera. Its timeline reads from an immutable 24-hour (`90`-shift) sequence following the lone Bridge rising vertically from below the inner cube (`Z = 0`) to dock at `(14, 27, 14)` against `(14, 26, 14)` and dropping downward again (`D-022`). It shares the side-wall exit hatch geometry with the full-lattice scene. Opening or leaving it preserves the manual explorer's selected room and cut.
+- The full-lattice motion view shares the bridge playback clock. A schedule keeps over `99%` of `[1..26]³` stationary while activating `20` disjoint sparse `2 × 5` internal veins (`180` moving inner rooms + `20` internal vacancies, `17,557` total chambers, `181` active movers) that return home after `90` shifts (`24h 00m`), leaving the `15.5`-foot shell air gap clear for the vertical exterior Bridge. Both motion views leave the static exploration and first-person topology unchanged.
+- Instance IDs map back to lattice coordinates. The inspector and camera modes share the currently selected coordinate.
+- Room codes are three-character digit strings, with leading zeroes allowed for generated codes. Each group’s digits sum to the corresponding coordinate.
+- The app stores no browser data. A page reload returns to the design reference example.
+
+## Dependencies and failure modes
+
+Three.js r170 is vendored under its MIT license. The Python static server is a local development convenience. If WebGL or module initialization fails, the page keeps the design reference example and displays an error in the viewport.

@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore the geometry of Cube (1997), from its 26³ room lattice to the digits on a hatch.">
+  <title>CUBE Research · Lattice Survey</title>
+  <link rel="stylesheet" href="./site.css">
+  <script type="module" src="./src/explorer.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="wordmark" href="#top">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <polygon points="12,2.5 20.5,7.3 20.5,16.7 12,21.5 3.5,16.7 3.5,7.3" />
+            <polyline points="3.5,7.3 12,12 20.5,7.3" />
+            <line x1="12" y1="12" x2="12" y2="21.5" />
+          </svg>
+        </span>
+        CUBE <span>RESEARCH</span>
+      </a>
+      <span class="masthead-tag" aria-hidden="true">OPTICAL SURVEY // 26³ LATTICE // 434 FT CONTAINMENT</span>
+      <a class="notes-link" href="#math">Model notes</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <h1 id="title">Lattice survey</h1>
+        <p class="survey-caption" data-survey-caption>Starting configuration</p>
+      </div>
+      <dl class="survey-metrics">
+        <div><dt>Grid dimensions</dt><dd>26 × 26 × 26</dd></div>
+        <div><dt>Span per axis</dt><dd><span data-lattice-size>403</span> <small>ft</small></dd></div>
+      </dl>
+    </section>
+
+    <section class="explorer" id="cube-room-explorer" aria-label="Room explorer">
+      <div class="viewer" id="cube-viewer">
+        <div class="viewer-top">
+          <div class="mode-controls" role="group" aria-label="Camera view">
+            <button type="button" data-mode="overview" aria-pressed="true">Overview</button>
+            <button type="button" data-mode="first-person" aria-pressed="false">First person</button>
+            <button type="button" data-bridge-toggle aria-pressed="false" disabled>Bridge cycle</button>
+            <button type="button" data-motion-toggle aria-pressed="false" disabled>Lattice motion</button>
+          </div>
+          <div class="viewer-actions">
+            <span class="viewer-stat" data-visible></span>
+            <span class="viewer-stat" data-fullscreen-room aria-live="polite" hidden></span>
+            <button type="button" class="plain-button" data-wireframe aria-pressed="false" disabled>Wireframe</button>
+            <button type="button" class="plain-button" data-hazard-scan aria-pressed="false" disabled>Hazard scan</button>
+            <button type="button" class="plain-button" data-presentation disabled>Play presentation</button>
+            <button type="button" class="plain-button" data-fullscreen aria-controls="cube-viewer" disabled>Full screen</button>
+          </div>
+        </div>
+
+        <div class="stage" data-stage>
+          <div class="stage-hud-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="survey-overlay" data-survey-overlay hidden>
+            <span class="cut-marker" data-cut-marker></span>
+            <span class="shell-marker" data-shell-span></span>
+            <span class="scale-marker" data-scale-marker><span data-scale-label></span></span>
+            <span class="orientation-marker" role="img" aria-label="World axis orientation">
+              <span data-orientation-axis><i></i><b>X</b></span>
+              <span data-orientation-axis><i></i><b>Y</b></span>
+              <span data-orientation-axis><i></i><b>Z</b></span>
+            </span>
+          </div>
+          <div class="presentation-readout" data-presentation-readout hidden>
+            <div class="presentation-bar-top">
+              <span class="presentation-chapter" data-presentation-chapter aria-hidden="true">01 / 08</span>
+              <p class="presentation-phase" data-presentation-phase role="status"></p>
+              <span class="presentation-progress" data-presentation-progress aria-hidden="true"><i></i></span>
+            </div>
+            <div class="presentation-bar-bottom">
+              <div data-presentation-decoder hidden>
+                <p class="presentation-room" data-decoder-code></p>
+                <p class="presentation-code" data-decoder-delta>Digit sums give the start</p>
+                <dl data-decoder-slots></dl>
+                <p class="decoder-note">Travel and timing are unspecified.</p>
+              </div>
+              <div data-presentation-solve hidden>
+                <p class="presentation-room" data-solve-step></p>
+                <p class="presentation-code" data-solve-codes></p>
+                <dl>
+                  <div><dt>Prime check</dt><dd data-solve-check></dd></div>
+                  <div><dt>Bypassed traps</dt><dd data-solve-traps></dd></div>
+                  <div><dt>Destination</dt><dd data-solve-goal>Inner dock (14, 26, 14)</dd></div>
+                </dl>
+              </div>
+              <div data-presentation-mechanics hidden>
+                <p class="presentation-room" data-presentation-clock></p>
+                <dl>
+                  <div data-presentation-shift-row hidden><dt>Scheduled across lattice</dt><dd data-presentation-shifting></dd></div>
+                  <div data-presentation-exit-row><dt>Bridge</dt><dd data-presentation-docking></dd></div>
+                  <div data-presentation-exit-row><dt>Side-wall exit latch</dt><dd data-presentation-latch></dd></div>
+                </dl>
+                <div data-presentation-section hidden>
+                  <dl><div><dt>Scheduled in section</dt><dd data-presentation-section-count></dd></div></dl>
+                  <p class="section-legend"><span>Chamber due to slide</span><span>Vacant destination</span></p>
+                </div>
+              </div>
+              <div data-presentation-room hidden>
+                <p class="presentation-room" data-presentation-coordinate></p>
+                <p class="presentation-code" data-presentation-code></p>
+                <dl>
+                  <div><dt>Depth from nearest face</dt><dd data-presentation-depth></dd></div>
+                  <div><dt>Traversable hatches</dt><dd data-presentation-hatches></dd></div>
+                  <div><dt>Offset from lattice center</dt><dd data-presentation-offset></dd></div>
+                </dl>
+              </div>
+            </div>
+          </div>
+          <div class="bridge-legend" data-bridge-legend hidden>
+            <span data-bridge-scope>Vertical bridge shaft · X = 14, Y = 27</span>
+            <span class="bridge-shell-marker" data-bridge-shell-span>434 ft shell · 15.5 ft clearance</span>
+            <span data-bridge-scheduled hidden><i class="motion-swatch" aria-hidden="true"></i> Scheduled to move</span>
+            <span><i aria-hidden="true"></i> Bridge chamber</span>
+          </div>
+          <span class="crosshair" data-crosshair aria-hidden="true" hidden>+</span>
+          <div class="threshold-warning" data-threshold-warning hidden role="status"></div>
+          <div class="doorway-overlay" data-doorway-overlay hidden role="dialog" aria-label="Threshold code inspection">
+            <p class="doorway-kicker" data-doorway-title>Threshold inspection</p>
+            <p class="doorway-codes" data-doorway-codes>000 · 000 · 000</p>
+            <p class="doorway-hint">Drag or use arrow keys to peek inside</p>
+            <div class="doorway-actions">
+              <button type="button" class="plain-button doorway-enter" data-doorway-enter>Open Door B &amp; enter (E)</button>
+              <button type="button" class="plain-button doorway-abort" data-doorway-abort>Close Door A (Q)</button>
+            </div>
+          </div>
+          <div class="trap-overlay" data-trap-overlay hidden role="alert">
+            <p class="trap-kicker">CONTAINMENT BREACH // PRIME-POWER HAZARD</p>
+            <h3 data-trap-title>Trap triggered</h3>
+            <p class="trap-detail" data-trap-detail></p>
+            <button type="button" class="plain-button trap-return" data-trap-return>Return to safe room</button>
+          </div>
+          <p class="viewport-error" data-error role="alert" hidden></p>
+        </div>
+
+        <div class="viewer-bottom">
+          <div class="cut-controls" data-cut>
+            <fieldset>
+              <legend>Cut axis</legend>
+              <label><input type="radio" name="axis" value="0"><span>X</span></label>
+              <label><input type="radio" name="axis" value="1"><span>Y</span></label>
+              <label><input type="radio" name="axis" value="2" checked><span>Z</span></label>
+            </fieldset>
+            <div class="depth">
+              <label for="layers">Layers shown <output for="layers" data-amount></output></label>
+              <input id="layers" type="range" min="1" max="26" value="16" data-depth>
+            </div>
+            <button class="plain-button" type="button" data-full>Show full cube</button>
+          </div>
+          <div data-hatches class="hatches" hidden aria-label="Adjacent hatches" role="group">
+            <button type="button" data-door="0">−X</button><button type="button" data-door="1">+X</button>
+            <button type="button" data-door="2">−Y</button><button type="button" data-door="3">+Y</button>
+            <button type="button" data-door="4">Down · −Z</button><button type="button" data-door="5">Up · +Z</button>
+          </div>
+          <p class="guide" data-guide>Drag to orbit. Scroll to zoom. Select a room to inspect it.</p>
+          <div class="bridge-controls" data-bridge-controls hidden>
+            <dl class="bridge-telemetry">
+              <div><dt>Bridge</dt><dd data-bridge-docking></dd></div>
+              <div><dt>Side-wall exit latch</dt><dd data-bridge-latch></dd></div>
+              <div><dt>Bridge position</dt><dd data-bridge-position></dd></div>
+              <div><dt>Shell clearance gap</dt><dd data-bridge-vacancy></dd></div>
+              <div data-bridge-track-step><dt>Scheduled slide</dt><dd data-bridge-slide></dd></div>
+              <div data-bridge-lattice-next hidden><dt>Next shift</dt><dd data-bridge-shifting></dd></div>
+              <div data-bridge-lattice-progress hidden><dt>Chambers moved</dt><dd data-bridge-moved></dd></div>
+            </dl>
+            <div class="bridge-transport">
+              <div class="bridge-buttons">
+                <button type="button" class="plain-button" data-bridge-play>Play</button>
+                <button type="button" class="plain-button" data-bridge-speed>Speed · 1×</button>
+                <button type="button" class="plain-button" data-bridge-previous>Previous</button>
+                <button type="button" class="plain-button" data-bridge-next>Next</button>
+              </div>
+              <div class="depth">
+                <label for="bridge-timeline">Cycle position <output for="bridge-timeline" data-bridge-clock></output></label>
+                <input id="bridge-timeline" type="range" min="0" value="0" step="1" data-bridge-timeline>
+              </div>
+            </div>
+            <div class="bridge-events">
+              <button type="button" class="plain-button" data-bridge-dock-jump>Jump to docking</button>
+              <button type="button" class="plain-button" data-bridge-alignment-jump>Jump to alignment</button>
+              <p data-bridge-note>Local motion model · 16 simulated minutes per shift</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="inspector" aria-labelledby="inspector-title">
+        <div>
+          <h2 id="inspector-title">Room analysis</h2>
+          <p class="room-source" data-source>Design reference example</p>
+        </div>
+        <table class="room-math" data-room aria-live="polite" aria-atomic="true">
+          <thead><tr><th scope="col">Axis</th><th scope="col">Hatch code</th><th scope="col">Origin</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">X</th><td><span data-code>517</span><small data-sum>5 + 1 + 7</small><small class="factor-note" data-factors>11 × 47</small></td><td class="coordinate" data-coordinate>13</td></tr>
+            <tr><th scope="row">Y</th><td><span data-code>478</span><small data-sum>4 + 7 + 8</small><small class="factor-note" data-factors>2 × 239</small></td><td class="coordinate" data-coordinate>19</td></tr>
+            <tr><th scope="row">Z</th><td><span data-code>565</span><small data-sum>5 + 6 + 5</small><small class="factor-note" data-factors>5 × 113</small></td><td class="coordinate" data-coordinate>16</td></tr>
+          </tbody>
+        </table>
+        <div class="room-controls">
+          <p class="room-hazard" data-hazard-status data-trapped="false">Safe · no prime power</p>
+          <p class="room-size"><span>Interior</span><strong data-room-size>14 × 14 × 14 ft</strong></p>
+          <button class="enter" type="button" data-inspect-enter>Enter selected room</button>
+        </div>
+      </aside>
+    </section>
+
+    <details class="model-notes">
+      <summary>Model notes</summary>
+      <div class="notes-body" id="math">
+        <section aria-labelledby="code-title">
+          <h2 id="code-title">Decoding the hatch</h2>
+          <p>Each group of three digits sums to one starting coordinate. For example, <code>517</code> gives X = 13. The design reference supplies this example. The explorer generates the remaining codes.</p>
+          <p>For each axis, subtract consecutive digits cyclically. Add the three differences in order to get the room’s successive slots. The differences sum to zero, so the room returns to its starting slot.</p>
+          <p>The design reference leaves travel between slots, shift timing, and the vacancy layout unspecified. Lattice motion uses 20 sparse 2 × 5 internal loops (180 moving inner rooms + 20 internal vacancies strictly inside [1..26]³) so the cube reconfigures in 24 hours (90 shifts) without ever grazing the 434-foot outer shell, while the lone bridge elevator rises from below (Z = 0) along X = 14, Y = 27 to dock at (14, 27, 14) on the shell’s +Y side wall. In First person, outer-edge hatches open directly onto this dark 15.5-foot shell void. Z is vertical in this model.</p>
+          <a href="https://imsdb.com/scripts/Cube.html">Screenplay</a>
+        </section>
+        <section aria-labelledby="set-title">
+          <h2 id="set-title">Reconstruction scale</h2>
+          <p><cite>The Cube design</cite>, which credits mathematician David W. Pravica, gives a 15.5-foot slot pitch across the 26-slot lattice (403 feet per axis) and a 15.5-foot air gap on each face (434-foot shell), while recording a 14-foot physical room interior.</p>
+          <p>First person reconciles both measurements with a 14 × 14 × 14 ft clear chamber interior and 0.75-foot structural wall hulls on each room, forming a 1.5-foot mechanical crawlspace between adjacent doors. Hatch dimensions and panel details are estimates.</p>
+          <a href="https://www.vincenzo-natali.com/cube-bts-stills">Production stills</a>
+        </section>
+      </div>
+    </details>
+  </main>
+</body>
+</html>
