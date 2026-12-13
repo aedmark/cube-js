@@ -6,18 +6,21 @@ import {
 } from './lattice.mjs';
 import { TRAP_CUTSCENE_TIMING } from './traps.mjs';
 import {
-  ABORT_MS, CLIMB_SPEED_FEET_PER_SECOND, DOOR_CLOSE_MS, DOOR_OPEN_ANGLE,
-  DUCT_ENTRY_ALONG, ENTER_MS, FLOOR_EYE_Y, FLOOR_FALL_RADIUS,
-  HATCH_PASS_LATERAL_LIMIT, INTERIOR_HALF, OPEN_MS, PEEK_MAX_ALONG,
-  ROOM_HALF, THRESHOLD_EYE_Y, WALK_SPEED_FEET_PER_SECOND, WALL_CLEARANCE_FEET,
-  applyDeadzone, canPassHatchAperture, computeCeilingClimbPosition,
-  effectiveSpeedScale, hatchFacePosition, pickNearestWallRungAnchor,
-  resolveEyeTargetY, resolvePostureHold, resolvePostureTap,
+  ABORT_MS, BREATH_EXHAUST_NOISE, BREATH_HOLD_MAX_SEC, BREATH_HOLD_NOISE_SCALE,
+  CLIMB_SPEED_FEET_PER_SECOND, DOOR_CLOSE_MS, DOOR_OPEN_ANGLE, DUCT_ENTRY_ALONG, ENTER_MS, FLOOR_EYE_Y,
+  FLOOR_FALL_RADIUS, HATCH_CLOSE_DURATION_SEC, HATCH_OPEN_DURATION_SEC, HATCH_PASS_LATERAL_LIMIT,
+  HATCH_QUIET_CLOSE_DURATION_SEC, HATCH_QUIET_OPEN_DURATION_SEC, INTERIOR_HALF, OPEN_MS, PEEK_MAX_ALONG,
+  ROOM_HALF, SOUND_TRAP_TRIGGER_DB, THRESHOLD_EYE_Y, WALK_SPEED_FEET_PER_SECOND, WALL_CLEARANCE_FEET,
+  applyDeadzone, canPassHatchAperture, classifyNoiseFloor, computeCeilingClimbPosition,
+  computeHatchNoise, computeHeartbeatCadence, computeMovementNoise, doesPlayerNoiseTriggerSoundTrap,
+  effectiveSpeedScale, hatchFacePosition, pickNearestWallRungAnchor, resolveEyeTargetY,
+  resolvePostureHold, resolvePostureTap, shouldHatchAlertAdjacentSoundTrap, stepBreathHold,
   stepPlayerFloorFall, stepVerticalClimb
 } from './first-person/movement.mjs';
 import {
-  BOOT_PICKUP_RADIUS, createBootInventory, createWarmProbeInventory, doesBootTriggerTrap,
-  doesTrapDestroyBoot, resolveFootstepBarefoot, stepBootPhysics
+  BOOT_PICKUP_RADIUS, WALL_KNOCK_NOISE, classifyWallKnockEcho, computeBootImpactNoise,
+  createBootInventory, createWarmProbeInventory, doesBootTriggerTrap, doesTrapDestroyBoot,
+  resolveFootstepBarefoot, stepBootPhysics
 } from './first-person/boot-probe.mjs';
 import {
   SENSOR_LABELS, SHIFT_CYCLE_REAL_SECONDS, SHIFT_LURCH_DURATION_SEC,
@@ -98,6 +101,19 @@ export function createFirstPersonController(T, {
   let pendingMouseY = 0;
   let touchMoveF = 0;
   let touchMoveR = 0;
+  let currentNoiseLevel = 0.04;
+  let noiseImpulse = 0;
+  let breathStamina = BREATH_HOLD_MAX_SEC;
+  let breathExhausted = false;
+  let breathWasHolding = false;
+  let heartbeatElapsed = 0;
+  let lastBootHudKey = '';
+  const moveNoiseScratch = { posture: 'stand', running: false, moving: false, barefoot: false, inDuct: false, climbing: false };
+  const breathInputScratch = { holding: false, staminaSec: BREATH_HOLD_MAX_SEC, exhausted: false, dtSec: 0 };
+  const breathScratch = { staminaSec: BREATH_HOLD_MAX_SEC, exhausted: false, active: false, gasped: false };
+  const noiseFloorScratch = { level: 0, tier: 'quiet', bars: '▁' };
+  const heartbeatScratch = { active: false, intervalSec: 0, intensity: 0 };
+  const wallKnockScratch = { surface: 'chamber', decaySec: 0.42, resonance: 0.6, notice: '', alertsAdjacentSoundTrap: false };
   let prevPadButton0 = false;
   let prevPadButton1 = false;
   let lockRequest;
@@ -249,12 +265,12 @@ export function createFirstPersonController(T, {
         : 'Unlatching bulkhead hatch and traversing into adjacent chamber…';
     }
     if (pointerLocked()) {
-      return 'Mouse look. WASD walk. Shift run. C crouch/crawl. Q/V peek. F boot. G flare. M mark. E hatch. Esc releases mouse.';
+      return 'Mouse look. WASD walk. Shift run/hold breath. C crouch/crawl. Q/V peek. F boot. G flare. K knock. M mark. E hatch. Esc releases.';
     }
     if (supportsLock && finePointer.matches && !lockBlocked) {
-      return 'Click scene to lock mouse, or drag/arrows look. WASD walk, Shift run, C crouch/crawl, Q/V peek, F boot, G flare, M mark, E hatch.';
+      return 'Click scene to lock mouse, or drag/arrows look. WASD walk, Shift run/breath, C crouch/crawl, Q/V peek, F boot, G flare, K knock, M mark, E hatch.';
     }
-    return 'Drag/arrows look. WASD walk. Shift run. C crouch/crawl. Q/V peek. F boot. G flare. M mark. Aim & E or click a hatch.';
+    return 'Drag/arrows look. WASD walk. Shift run/breath. C crouch/crawl. Q/V peek. F boot. G flare. K knock. M mark. Aim & E or click a hatch.';
   }
 
   function updateGuide() {
@@ -287,6 +303,13 @@ export function createFirstPersonController(T, {
     appliedLeanVec.set(0, 0, 0);
     trapTellElapsed = 0;
     nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    currentNoiseLevel = 0.04;
+    noiseImpulse = 0;
+    breathStamina = BREATH_HOLD_MAX_SEC;
+    breathExhausted = false;
+    breathWasHolding = false;
+    heartbeatElapsed = 0;
+    lastBootHudKey = '';
     syncAudioEnv('chamber');
     updateThresholdBanner(hazard);
     if (isInRoom()) {
@@ -310,13 +333,23 @@ export function createFirstPersonController(T, {
     if (!bootHud) return;
     if (!isInRoom() || isInBridge() || isPresenting() || deathCam || escapeCam) {
       bootHud.hidden = true;
+      lastBootHudKey = '';
       return;
     }
     const snap = bootInventory.snapshot();
+    classifyNoiseFloor(Math.max(currentNoiseLevel, noiseImpulse), SOUND_TRAP_TRIGGER_DB, noiseFloorScratch);
+    const breathTag = breathWasHolding ? ' · HOLD' : (breathExhausted ? ' · GASP' : '');
+    const hudKey = snap.carried + '|' + snap.left + '|' + snap.right + '|' + warmProbes.remaining()
+      + '|' + noiseFloorScratch.tier + '|' + noiseFloorScratch.bars + '|'
+      + (breathWasHolding ? 'H' : breathExhausted ? 'G' : '');
+    if (hudKey === lastBootHudKey && !bootHud.hidden) return;
+    lastBootHudKey = hudKey;
     bootHud.hidden = false;
     bootHud.dataset.count = String(snap.carried);
+    bootHud.dataset.noise = noiseFloorScratch.tier;
     bootHud.textContent = 'BOOTS ' + snap.carried + '/2 · L:' + bootBadgeText(snap.left) + ' R:' + bootBadgeText(snap.right)
-      + ' · FLARES ' + warmProbes.remaining() + '/' + warmProbes.max();
+      + ' · FLARES ' + warmProbes.remaining() + '/' + warmProbes.max()
+      + ' · DB ' + noiseFloorScratch.bars + breathTag;
   }
 
   function syncFloorBootMesh() {
@@ -386,6 +419,13 @@ export function createFirstPersonController(T, {
     lastShiftHudKey = '';
     trapTellElapsed = 0;
     nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    currentNoiseLevel = 0.04;
+    noiseImpulse = 0;
+    breathStamina = BREATH_HOLD_MAX_SEC;
+    breathExhausted = false;
+    breathWasHolding = false;
+    heartbeatElapsed = 0;
+    lastBootHudKey = '';
     if (!isInRoom()) {
       shiftRealElapsed = 0;
       lastShiftIndex = -1;
@@ -409,6 +449,13 @@ export function createFirstPersonController(T, {
     pendingMouseY = 0;
     touchMoveF = 0;
     touchMoveR = 0;
+    currentNoiseLevel = 0.04;
+    noiseImpulse = 0;
+    breathStamina = BREATH_HOLD_MAX_SEC;
+    breathExhausted = false;
+    breathWasHolding = false;
+    heartbeatElapsed = 0;
+    lastBootHudKey = '';
     eye.rotation.z = 0;
     thresholdWarning.hidden = true;
     doorwayOverlay.hidden = true;
@@ -546,6 +593,82 @@ export function createFirstPersonController(T, {
     return true;
   }
 
+  function knockBulkhead(hatchIndex = -1) {
+    if (!isInRoom() || isPresenting() || crossing || deathCam || escapeCam || floorFall) return null;
+    let idx = Number.isInteger(hatchIndex) && hatchIndex >= 0 && hatchIndex <= 5 ? hatchIndex : -1;
+    if (idx < 0 && openDoor) {
+      idx = openDoor.hatchIndex;
+    } else if (idx < 0) {
+      const fx = -Math.sin(eye.rotation.y) * Math.cos(eye.rotation.x);
+      const fy = Math.sin(eye.rotation.x);
+      const fz = -Math.cos(eye.rotation.y) * Math.cos(eye.rotation.x);
+      let bestDot = -Infinity;
+      idx = 0;
+      for (let i = 0; i < 6; i++) {
+        hatchFacePosition(i, 1, spatialPosScratch);
+        const dot = fx * spatialPosScratch.x + fy * spatialPosScratch.y + fz * spatialPosScratch.z;
+        if (dot > bestDot) {
+          bestDot = dot;
+          idx = i;
+        }
+      }
+    }
+
+    const room = getRoom();
+    const nextRoom = neighbor(room, idx);
+    const isVoid = !nextRoom;
+    const targetCoord = nextRoom ?? room.map((v, i) => (i === Math.floor(idx / 2) ? v + (idx % 2 ? 1 : -1) : v));
+    const bridgeCoord = isVoid ? exitBridgeCoordinate(room) : null;
+    const isBridgeExit = Boolean(isVoid && bridgeCoord && targetCoord.every((v, i) => v === bridgeCoord[i]));
+    const shiftState = isBridgeExit
+      ? computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch)
+      : null;
+    const isDockedBridge = Boolean(isBridgeExit && isBridgeExitDocked(room, shiftState));
+    const adjHazard = nextRoom ? roomHazard(nextRoom) : null;
+    const doorOpen = Boolean(openDoor && openDoor.hatchIndex === idx && openDoor.doorAState === 'open');
+
+    classifyWallKnockEcho({
+      isVoid,
+      isDockedBridge,
+      adjacentTrapped: Boolean(adjHazard?.trapped),
+      adjacentSensorType: adjHazard?.sensorType ?? null,
+      doorOpen
+    }, wallKnockScratch);
+
+    hatchFacePosition(idx, INTERIOR_HALF, spatialPosScratch);
+    audio.wallKnock?.(wallKnockScratch.surface, spatialPosScratch);
+    noiseImpulse = Math.max(noiseImpulse, WALL_KNOCK_NOISE);
+
+    if (trapArmed && eye.position.distanceTo(safeAnchor) > 2.15 && roomHazard(room).sensorType === 'sound') {
+      triggerRoomTrap(performance.now());
+    } else if (wallKnockScratch.alertsAdjacentSoundTrap && openDoor && openDoor.hatchIndex === idx) {
+      onTrapSurvived();
+      chamber.triggerAdjacentTrap?.(performance.now());
+      if (!isIronmanMode() && openDoor.nextRoom) {
+        aftermathStore.record(openDoor.nextRoom, {
+          trapType: adjHazard.trapType,
+          x: 0,
+          z: 0,
+          yaw: 0,
+          fallen: false
+        });
+      }
+      spatialPosScratch.x = openDoor.offsetX;
+      spatialPosScratch.y = openDoor.offsetY || 0;
+      spatialPosScratch.z = openDoor.offsetZ;
+      audio.trapSequence?.(adjHazard.trapType, spatialPosScratch);
+      thresholdWarning.textContent = 'Knock baited ' + TRAP_NAMES[adjHazard.trapType] + ' (Sound) in adjacent chamber!';
+      thresholdWarning.hidden = false;
+    } else {
+      thresholdWarning.textContent = wallKnockScratch.notice;
+      thresholdWarning.hidden = false;
+    }
+
+    syncBootHud();
+    draw();
+    return { ...wallKnockScratch, hatchIndex: idx };
+  }
+
   function commitCrossing() {
     const c = crossing;
     const prevRoom = getRoom();
@@ -572,6 +695,13 @@ export function createFirstPersonController(T, {
     syncBootHud();
     trapTellElapsed = 0;
     nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    currentNoiseLevel = 0.04;
+    noiseImpulse = 0;
+    breathStamina = BREATH_HOLD_MAX_SEC;
+    breathExhausted = false;
+    breathWasHolding = false;
+    heartbeatElapsed = 0;
+    lastBootHudKey = '';
     syncAudioEnv('chamber');
     onRoomUpdated();
     updateThresholdBanner(hazard);
@@ -860,8 +990,9 @@ export function createFirstPersonController(T, {
     draw();
   }
 
-  function interactOpenDoor() {
+  function interactOpenDoor({ quiet = cKeyDown || posture === 'crawl' } = {}) {
     if (!openDoor || crossing || deathCam || escapeCam || floorFall) return false;
+    const isQuiet = Boolean(quiet);
     const room = getRoom();
     if (openDoor.isBridgeExit && (openDoor.doorAState === 'open' || openDoor.doorAT >= 0.35)) {
       const shiftState = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
@@ -874,7 +1005,28 @@ export function createFirstPersonController(T, {
     }
     if (!openDoor.isVoid && openDoor.doorBState === 'closed' && (openDoor.doorAState === 'open' || openDoor.doorAState === 'opening')) {
       openDoor.doorBState = 'opening';
-      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, ROOM_HALF + 0.5, spatialPosScratch));
+      openDoor.quiet = isQuiet;
+      noiseImpulse = Math.max(noiseImpulse, computeHatchNoise({ quiet: isQuiet }));
+      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, ROOM_HALF + 0.5, spatialPosScratch), isQuiet);
+      const adjHazard = openDoor.nextRoom ? roomHazard(openDoor.nextRoom) : null;
+      if (adjHazard?.trapped && shouldHatchAlertAdjacentSoundTrap({ quiet: isQuiet, adjacentSensorType: adjHazard.sensorType })) {
+        chamber.triggerAdjacentTrap?.(performance.now());
+        spatialPosScratch.x = openDoor.offsetX;
+        spatialPosScratch.y = openDoor.offsetY;
+        spatialPosScratch.z = openDoor.offsetZ;
+        audio.trapSequence?.(adjHazard.trapType, spatialPosScratch);
+        if (!isIronmanMode() && openDoor.nextRoom) {
+          aftermathStore.record(openDoor.nextRoom, {
+            trapType: adjHazard.trapType,
+            x: 0,
+            z: 0,
+            yaw: 0,
+            fallen: false
+          });
+        }
+        thresholdWarning.textContent = 'Loud hatch crank alerted ' + TRAP_NAMES[adjHazard.trapType] + ' in (' + openDoor.nextRoom.join(', ') + ')!';
+        thresholdWarning.hidden = false;
+      }
       draw();
       return true;
     }
@@ -883,19 +1035,24 @@ export function createFirstPersonController(T, {
     }
     if (openDoor.doorBState === 'closing' && (openDoor.doorAState === 'open' || openDoor.doorAState === 'opening')) {
       openDoor.doorBState = 'opening';
-      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, ROOM_HALF + 0.5, spatialPosScratch));
+      openDoor.quiet = isQuiet;
+      noiseImpulse = Math.max(noiseImpulse, computeHatchNoise({ quiet: isQuiet }));
+      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, ROOM_HALF + 0.5, spatialPosScratch), isQuiet);
       draw();
       return true;
     }
     if (openDoor.doorAState === 'open' && (openDoor.isVoid || openDoor.doorBState === 'open')) {
       openDoor.doorAState = 'closing';
+      openDoor.quiet = isQuiet;
       if (openDoor.doorBState !== 'closed') openDoor.doorBState = 'closing';
-      audio.hatch(false, hatchFacePosition(openDoor.hatchIndex, INTERIOR_HALF, spatialPosScratch));
+      noiseImpulse = Math.max(noiseImpulse, computeHatchNoise({ quiet: isQuiet }));
+      audio.hatch(false, hatchFacePosition(openDoor.hatchIndex, INTERIOR_HALF, spatialPosScratch), isQuiet);
       draw();
       return true;
     }
     if (openDoor.doorAState === 'closing') {
       openDoor.doorAState = 'opening';
+      openDoor.quiet = isQuiet;
       if (openDoor.doorBState === 'closing') {
         if (openDoor.doorBT > 0.05) {
           openDoor.doorBState = 'opening';
@@ -904,22 +1061,24 @@ export function createFirstPersonController(T, {
           openDoor.doorBT = 0;
         }
       }
-      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, INTERIOR_HALF, spatialPosScratch));
+      noiseImpulse = Math.max(noiseImpulse, computeHatchNoise({ quiet: isQuiet }));
+      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, INTERIOR_HALF, spatialPosScratch), isQuiet);
       draw();
       return true;
     }
     return false;
   }
 
-  function interactWallHatch(index) {
+  function interactWallHatch(index, { quiet = cKeyDown || posture === 'crawl' } = {}) {
     if (crossing || deathCam || escapeCam || floorFall) return;
+    const isQuiet = Boolean(quiet);
     doorClosing = null;
     if (reducedMotion.matches || isPresenting()) {
       crossHatch(index);
       return;
     }
     if (openDoor && openDoor.hatchIndex === index) {
-      interactOpenDoor();
+      interactOpenDoor({ quiet: isQuiet });
       return;
     }
     if (openDoor) {
@@ -956,7 +1115,8 @@ export function createFirstPersonController(T, {
     const nextOpenStates = next ? [0, 1, 2, 3, 4, 5].map(i => neighbor(next, i) !== null) : null;
 
     if (isVoid || isBridgeExit) syncAudioEnv('void');
-    audio.hatch(true, hatchFacePosition(index, INTERIOR_HALF, spatialPosScratch));
+    noiseImpulse = Math.max(noiseImpulse, computeHatchNoise({ quiet: isQuiet }));
+    audio.hatch(true, hatchFacePosition(index, INTERIOR_HALF, spatialPosScratch), isQuiet);
     chamber.resetAllDoors();
     chamber.setThresholdPlaque(index, nextCodes, !isVoid || isBridgeExit);
     if (isDockedBridgeExit) {
@@ -995,6 +1155,7 @@ export function createFirstPersonController(T, {
       offsetY,
       offsetZ,
       climbing: false,
+      quiet: isQuiet,
       doorAState: 'opening',
       doorAT: 0,
       doorBState: 'closed',
@@ -1003,8 +1164,9 @@ export function createFirstPersonController(T, {
     draw();
   }
 
-  function crossHatch(index) {
+  function crossHatch(index, { quiet = cKeyDown || posture === 'crawl' } = {}) {
     if (crossing || deathCam || escapeCam || floorFall) return;
+    const isQuiet = Boolean(quiet);
     if (openDoor) {
       openDoor = null;
       chamber.clearAdjacent();
@@ -1057,7 +1219,8 @@ export function createFirstPersonController(T, {
     keys.clear();
     if (pointerLocked()) document.exitPointerLock();
     if (isVoid || isBridgeExit) syncAudioEnv('void');
-    audio.hatch(true, hatchFacePosition(index, INTERIOR_HALF, spatialPosScratch));
+    noiseImpulse = Math.max(noiseImpulse, computeHatchNoise({ quiet: isQuiet }));
+    audio.hatch(true, hatchFacePosition(index, INTERIOR_HALF, spatialPosScratch), isQuiet);
     chamber.resetAllDoors();
     chamber.setThresholdPlaque(index, nextCodes, !isVoid || isBridgeExit);
     if (isDockedBridgeExit) chamber.stageBridgeExit(index);
@@ -1356,6 +1519,13 @@ export function createFirstPersonController(T, {
     syncBootHud();
     trapTellElapsed = 0;
     nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    currentNoiseLevel = 0.04;
+    noiseImpulse = 0;
+    breathStamina = BREATH_HOLD_MAX_SEC;
+    breathExhausted = false;
+    breathWasHolding = false;
+    heartbeatElapsed = 0;
+    lastBootHudKey = '';
     syncAudioEnv('chamber');
     onRoomUpdated();
     updateThresholdBanner(hazard);
@@ -1537,6 +1707,8 @@ export function createFirstPersonController(T, {
     const runHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const altHeld = keys.has('AltLeft') || keys.has('AltRight');
     const leanKeyInput = (Number(keys.has('KeyV')) - Number(keys.has('KeyQ'))) * 0.75;
+    noiseImpulse *= Math.exp(-dtSec * 4.5);
+    if (noiseImpulse < 0.005) noiseImpulse = 0;
 
     // Optional gamepad polling (zero allocations)
     let padMoveF = 0;
@@ -1980,6 +2152,7 @@ export function createFirstPersonController(T, {
           if (floorFallResult.landed) {
             floorFall = null;
             commitOpenDoorTransition();
+            noiseImpulse = 0.95;
             audio.footstep('stand', true, false, resolveFootstepBarefoot(bootInventory.carriedCount(), footstepCounter++));
             audio.bootImpact?.(0.85, false);
             currentEyeY = FLOOR_EYE_Y - 0.85;
@@ -2001,18 +2174,20 @@ export function createFirstPersonController(T, {
           }
         }
       } else if (openDoor) {
+        const openDur = openDoor.quiet ? HATCH_QUIET_OPEN_DURATION_SEC : HATCH_OPEN_DURATION_SEC;
+        const closeDur = openDoor.quiet ? HATCH_QUIET_CLOSE_DURATION_SEC : HATCH_CLOSE_DURATION_SEC;
         if (openDoor.doorAState === 'opening') {
-          openDoor.doorAT = Math.min(1, openDoor.doorAT + dtSec / 0.85);
+          openDoor.doorAT = Math.min(1, openDoor.doorAT + dtSec / openDur);
           const s = T.MathUtils.smoothstep(openDoor.doorAT, 0, 1);
           const wheel = Math.min(1, openDoor.doorAT / 0.45) * Math.PI * 2.5;
           chamber.setDoorPose(openDoor.hatchIndex, { wheelAngle: wheel, openAngle: s * DOOR_OPEN_ANGLE, visible: true });
           if (openDoor.doorAT >= 1) openDoor.doorAState = 'open';
         } else if (openDoor.doorAState === 'closing') {
-          openDoor.doorAT = Math.max(0, openDoor.doorAT - dtSec / 0.65);
+          openDoor.doorAT = Math.max(0, openDoor.doorAT - dtSec / closeDur);
           const s = T.MathUtils.smoothstep(openDoor.doorAT, 0, 1);
           chamber.setDoorPose(openDoor.hatchIndex, { wheelAngle: s * Math.PI * 2.5, openAngle: s * DOOR_OPEN_ANGLE, visible: true });
           if (openDoor.doorBState !== 'closed') {
-            openDoor.doorBT = Math.max(0, openDoor.doorBT - dtSec / 0.55);
+            openDoor.doorBT = Math.max(0, openDoor.doorBT - dtSec / closeDur);
             const sb = T.MathUtils.smoothstep(openDoor.doorBT, 0, 1);
             chamber.setAdjacentDoorPose(openDoor.entryHatch, { wheelAngle: sb * Math.PI * 2.5, openAngle: sb * DOOR_OPEN_ANGLE });
           }
@@ -2025,13 +2200,13 @@ export function createFirstPersonController(T, {
           }
         }
         if (openDoor && openDoor.doorBState === 'opening') {
-          openDoor.doorBT = Math.min(1, openDoor.doorBT + dtSec / 0.85);
+          openDoor.doorBT = Math.min(1, openDoor.doorBT + dtSec / openDur);
           const s = T.MathUtils.smoothstep(openDoor.doorBT, 0, 1);
           const wheel = Math.min(1, openDoor.doorBT / 0.45) * Math.PI * 2.5;
           chamber.setAdjacentDoorPose(openDoor.entryHatch, { wheelAngle: wheel, openAngle: s * DOOR_OPEN_ANGLE });
           if (openDoor.doorBT >= 1) openDoor.doorBState = 'open';
         } else if (openDoor && openDoor.doorBState === 'closing' && openDoor.doorAState !== 'closing') {
-          openDoor.doorBT = Math.max(0, openDoor.doorBT - dtSec / 0.55);
+          openDoor.doorBT = Math.max(0, openDoor.doorBT - dtSec / closeDur);
           const sb = T.MathUtils.smoothstep(openDoor.doorBT, 0, 1);
           chamber.setAdjacentDoorPose(openDoor.entryHatch, { wheelAngle: sb * Math.PI * 2.5, openAngle: sb * DOOR_OPEN_ANGLE });
           if (openDoor.doorBT <= 0) openDoor.doorBState = 'closed';
@@ -2046,7 +2221,34 @@ export function createFirstPersonController(T, {
     const rightStep = keyRight !== 0 ? keyRight : (touchMoveR !== 0 ? touchMoveR : padMoveR);
     const moving = Boolean(freeWalk && (forwardStep !== 0 || rightStep !== 0));
 
+    breathInputScratch.holding = Boolean(freeWalk && (posture === 'crouch' || posture === 'crawl') && runHeld);
+    breathInputScratch.staminaSec = breathStamina;
+    breathInputScratch.exhausted = breathExhausted;
+    breathInputScratch.dtSec = dtSec;
+    stepBreathHold(breathInputScratch, breathScratch);
+    if (breathScratch.gasped) {
+      audio.breath?.(true, 0.85);
+      noiseImpulse = Math.max(noiseImpulse, BREATH_EXHAUST_NOISE);
+    } else if (breathScratch.active && !breathWasHolding) {
+      audio.breath?.(false, 0.28);
+    } else if (!breathScratch.active && breathWasHolding && !breathScratch.exhausted) {
+      audio.breath?.(true, 0.24);
+    }
+    breathStamina = breathScratch.staminaSec;
+    breathExhausted = breathScratch.exhausted;
+    breathWasHolding = breathScratch.active;
+
     const isClimbing = Boolean(freeWalk && openDoor?.isVertical && openDoor.climbing);
+    moveNoiseScratch.posture = posture;
+    moveNoiseScratch.running = runHeld;
+    moveNoiseScratch.moving = moving;
+    moveNoiseScratch.barefoot = resolveFootstepBarefoot(bootInventory.carriedCount(), footstepCounter);
+    moveNoiseScratch.inDuct = Boolean(openDoor && !openDoor.isVertical && (eye.position.x * openDoor.dirX + eye.position.z * openDoor.dirZ) > DUCT_ENTRY_ALONG);
+    moveNoiseScratch.climbing = isClimbing;
+    currentNoiseLevel = computeMovementNoise(moveNoiseScratch);
+    if (breathWasHolding) {
+      currentNoiseLevel *= BREATH_HOLD_NOISE_SCALE;
+    }
     let climbSwayRoll = 0;
     if (freeWalk) {
       // Remove previous lateral lean offset before walking & trap check
@@ -2143,10 +2345,19 @@ export function createFirstPersonController(T, {
           }
         }
         if (trapArmed && eye.position.distanceTo(safeAnchor) > 2.15) {
-          triggerRoomTrap(time);
+          const armedHazard = roomHazard(getRoom());
+          if (armedHazard.sensorType !== 'sound' || doesPlayerNoiseTriggerSoundTrap(Math.max(currentNoiseLevel, noiseImpulse))) {
+            triggerRoomTrap(time);
+          }
         }
       } else {
         walkDistance = 0;
+        if (trapArmed && breathScratch.gasped && eye.position.distanceTo(safeAnchor) > 2.15) {
+          const armedHazard = roomHazard(getRoom());
+          if (armedHazard.sensorType === 'sound' && doesPlayerNoiseTriggerSoundTrap(Math.max(currentNoiseLevel, noiseImpulse))) {
+            triggerRoomTrap(time);
+          }
+        }
       }
 
       if (!isClimbing && openDoor?.isVertical && openDoor.dirY < 0 && openDoor.doorAState === 'open'
@@ -2332,6 +2543,24 @@ export function createFirstPersonController(T, {
       walkDistance = 0;
     }
 
+    if (freeWalk && !deathCam && !escapeCam && !floorFall) {
+      computeHeartbeatCadence(trapArmed && !crossing, Math.max(currentNoiseLevel, noiseImpulse), breathWasHolding, heartbeatScratch);
+      if (heartbeatScratch.active) {
+        heartbeatElapsed += dtSec;
+        if (heartbeatElapsed >= heartbeatScratch.intervalSec) {
+          heartbeatElapsed = heartbeatElapsed >= heartbeatScratch.intervalSec * 2
+            ? 0
+            : heartbeatElapsed - heartbeatScratch.intervalSec;
+          audio.heartbeat?.(heartbeatScratch.intensity);
+        }
+      } else {
+        heartbeatElapsed = 0;
+      }
+      syncBootHud();
+    } else {
+      heartbeatElapsed = 0;
+    }
+
     eye.position.x -= shiftLurch.appliedX;
     eye.position.y -= shiftLurch.appliedY;
     eye.position.z -= shiftLurch.appliedZ;
@@ -2384,10 +2613,16 @@ export function createFirstPersonController(T, {
       }
       stepBootPhysics(boot, dtSec, ctx, bootStepResult);
       if (bootStepResult.bounced) {
+        const bootNoise = computeBootImpactNoise(bootStepResult.impactSpeed, bootStepResult.hitDoor);
+        noiseImpulse = Math.max(noiseImpulse, bootNoise);
         spatialPosScratch.x = boot.x;
         spatialPosScratch.y = boot.y;
         spatialPosScratch.z = boot.z;
         audio.bootImpact?.(Math.min(1, bootStepResult.impactSpeed / 14), bootStepResult.hitDoor, spatialPosScratch);
+        if (!boot.inAdjacent && trapArmed && eye.position.distanceTo(safeAnchor) > 2.15
+            && roomHazard(getRoom()).sensorType === 'sound' && doesPlayerNoiseTriggerSoundTrap(bootNoise)) {
+          triggerRoomTrap(time);
+        }
       }
       if (bootStepResult.hitDoor && openDoor && !boot.probed) {
         boot.probeMessage = 'Boot clanged against closed Door B · press E to open Door B';
@@ -2628,6 +2863,7 @@ export function createFirstPersonController(T, {
     },
     throwBoot,
     throwWarmProbe,
+    knockBulkhead,
     getWarmProbeCount: () => warmProbes.remaining(),
     triggerActiveTrap,
     syncRoomAftermath,
@@ -2649,6 +2885,8 @@ export function createFirstPersonController(T, {
     dismountClimb,
     isClimbing: () => Boolean(openDoor?.isVertical && openDoor.climbing),
     getPosture: () => posture,
+    getNoiseLevel: () => Math.max(currentNoiseLevel, noiseImpulse),
+    getBreathState: () => ({ stamina: breathStamina, max: BREATH_HOLD_MAX_SEC, exhausted: breathExhausted, holding: breathWasHolding }),
     lockError,
     requestLookLock,
     restoreLookLock,

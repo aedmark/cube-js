@@ -3,7 +3,43 @@ import { INTERIOR_HALF, ROOM_HALF } from './movement.mjs';
 
 export const BOOT_PICKUP_RADIUS = 2.6;
 export const WARM_PROBE_CHARGES = 3;
+export const WALL_KNOCK_NOISE = 0.64;
+export const BOOT_IMPACT_NOISE_SCALE = 0.12;
 export const BOOT_DESTROYING_TRAPS = new Set(['flamethrower', 'acid-spray', 'laser-grid', 'razor-wire']);
+
+export function computeBootImpactNoise(impactSpeed, hitDoor = false) {
+  const spd = Number.isFinite(impactSpeed) && impactSpeed > 0 ? impactSpeed : 0;
+  return Math.min(1, Math.max(0, spd * BOOT_IMPACT_NOISE_SCALE + (hitDoor ? 0.24 : 0)));
+}
+
+/** Classify metallic bulkhead knock echo decay and adjacent sound-trap baiting. */
+export function classifyWallKnockEcho({
+  isVoid = false,
+  isDockedBridge = false,
+  adjacentTrapped = false,
+  adjacentSensorType = null,
+  doorOpen = false
+} = {}, out = null) {
+  const res = out ?? {};
+  if (isDockedBridge) {
+    res.surface = 'bridge';
+    res.decaySec = 0.72;
+    res.resonance = 0.85;
+    res.notice = 'Deep hollow bridge hull resonance behind bulkhead';
+  } else if (isVoid) {
+    res.surface = 'void';
+    res.decaySec = 1.45;
+    res.resonance = 0.25;
+    res.notice = 'Hollow metallic clang — long echo into open void';
+  } else {
+    res.surface = 'chamber';
+    res.decaySec = 0.42;
+    res.resonance = 0.60;
+    res.notice = 'Damped double-wall thud — chamber beyond bulkhead';
+  }
+  res.alertsAdjacentSoundTrap = Boolean(doorOpen && !isVoid && adjacentTrapped && adjacentSensorType === 'sound');
+  return res;
+}
 
 export function stepBootPhysics(boot, dtSec, openDoorCtx = null, out = null) {
   const res = out ?? { bounced: false, impactSpeed: 0, hitDoor: false, enteredAdjacent: false, expired: false };

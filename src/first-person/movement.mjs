@@ -27,6 +27,51 @@ export const DOOR_OPEN_ANGLE = 1.72;
 export const FLOOR_FALL_RADIUS = 1.25;
 export const WALL_RUNG_CHANNEL_OFFSET = INTERIOR_SIZE_FEET / 6;
 export const WALL_RUNG_STANDOFF = INTERIOR_HALF - 1.05;
+export const SOUND_TRAP_TRIGGER_DB = 0.45;
+
+export function computeMovementNoise({
+  posture = 'stand',
+  running = false,
+  moving = false,
+  barefoot = false,
+  inDuct = false,
+  climbing = false
+} = {}) {
+  if (!moving) return 0.04;
+  let noise = climbing
+    ? 0.58
+    : posture === 'crawl'
+      ? 0.18
+      : posture === 'crouch'
+        ? 0.38
+        : running
+          ? 0.92
+          : 0.64;
+  if (barefoot) noise *= 0.62;
+  if (inDuct) noise *= 0.85;
+  return Math.max(0, Math.min(1, noise));
+}
+
+export function computeHatchNoise({ quiet = false, slamming = false } = {}) {
+  if (slamming) return 0.85;
+  return quiet ? 0.24 : 0.62;
+}
+
+export function doesPlayerNoiseTriggerSoundTrap(noiseLevel, threshold = SOUND_TRAP_TRIGGER_DB) {
+  return Boolean(Number.isFinite(noiseLevel) && noiseLevel >= threshold);
+}
+
+export const HATCH_OPEN_DURATION_SEC = 0.85;
+export const HATCH_QUIET_OPEN_DURATION_SEC = 1.95;
+export const HATCH_CLOSE_DURATION_SEC = 0.65;
+export const HATCH_QUIET_CLOSE_DURATION_SEC = 1.45;
+
+export function shouldHatchAlertAdjacentSoundTrap({ quiet = false, adjacentSensorType = null } = {}) {
+  return Boolean(
+    adjacentSensorType === 'sound'
+    && doesPlayerNoiseTriggerSoundTrap(computeHatchNoise({ quiet }))
+  );
+}
 
 export function applyDeadzone(value, deadzone = GAMEPAD_DEADZONE) {
   if (!Number.isFinite(value) || Math.abs(value) <= deadzone) return 0;
@@ -223,5 +268,91 @@ export function hatchFacePosition(hatchIndex, dist = INTERIOR_HALF, out = null) 
   res.x = axis === 0 ? sign * dist : 0;
   res.y = axis === 1 ? sign * dist : 0;
   res.z = axis === 2 ? sign * dist : 0;
+  return res;
+}
+
+export const BREATH_HOLD_MAX_SEC = 5.0;
+export const BREATH_RECOVERY_RATE = 0.65;
+export const BREATH_EXHAUST_CLEAR_RATIO = 0.35;
+export const BREATH_HOLD_NOISE_SCALE = 0.72;
+export const BREATH_EXHAUST_NOISE = 0.56;
+
+/** Step crouch/crawl breath-hold stamina, recovering on release and gasping if depleted. */
+export function stepBreathHold({
+  holding = false,
+  staminaSec = BREATH_HOLD_MAX_SEC,
+  exhausted = false,
+  dtSec = 0,
+  maxSec = BREATH_HOLD_MAX_SEC,
+  recoveryRate = BREATH_RECOVERY_RATE
+} = {}, out = null) {
+  const dt = Number.isFinite(dtSec) && dtSec > 0 ? dtSec : 0;
+  const max = maxSec > 0 ? maxSec : BREATH_HOLD_MAX_SEC;
+  let nextStamina = Math.min(max, Math.max(0, Number.isFinite(staminaSec) ? staminaSec : max));
+  let nextExhausted = Boolean(exhausted);
+  let active = false;
+  let gasped = false;
+
+  if (holding && !nextExhausted && nextStamina > 0) {
+    nextStamina = Math.max(0, nextStamina - dt);
+    if (nextStamina <= 0) {
+      nextExhausted = true;
+      gasped = true;
+      active = false;
+    } else {
+      active = true;
+    }
+  } else {
+    nextStamina = Math.min(max, nextStamina + dt * recoveryRate);
+    if (nextExhausted && nextStamina >= max * BREATH_EXHAUST_CLEAR_RATIO) {
+      nextExhausted = false;
+    }
+  }
+
+  const res = out ?? {};
+  res.staminaSec = nextStamina;
+  res.exhausted = nextExhausted;
+  res.active = active;
+  res.gasped = gasped;
+  return res;
+}
+
+/** Classify current acoustic level into diegetic HUD tier and compact bar meter. */
+export function classifyNoiseFloor(noiseLevel, threshold = SOUND_TRAP_TRIGGER_DB, out = null) {
+  const level = Number.isFinite(noiseLevel) ? Math.min(1, Math.max(0, noiseLevel)) : 0;
+  const tier = level >= threshold ? 'loud' : level >= threshold * 0.62 ? 'warn' : 'quiet';
+  const bars = level < 0.08
+    ? '▁'
+    : level < 0.25
+      ? '▁▂'
+      : level < threshold
+        ? '▁▂▄'
+        : '▁▂▄█';
+  const res = out ?? {};
+  res.level = level;
+  res.tier = tier;
+  res.bars = bars;
+  return res;
+}
+
+/** Compute armed-chamber heartbeat interval and volume, calmed during breath-hold. */
+export function computeHeartbeatCadence(armed, noiseLevel, breathHolding = false, out = null) {
+  const res = out ?? {};
+  if (!armed) {
+    res.active = false;
+    res.intervalSec = 0;
+    res.intensity = 0;
+    return res;
+  }
+  const n = Number.isFinite(noiseLevel) ? Math.min(1, Math.max(0, noiseLevel)) : 0;
+  let intervalSec = Math.min(1.05, Math.max(0.46, 0.96 - n * 0.44));
+  let intensity = Math.min(0.85, Math.max(0.25, 0.28 + n * 0.52));
+  if (breathHolding) {
+    intervalSec *= 1.22;
+    intensity *= 0.78;
+  }
+  res.active = true;
+  res.intervalSec = intervalSec;
+  res.intensity = intensity;
   return res;
 }

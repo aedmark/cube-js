@@ -919,6 +919,12 @@ function start(T) {
       firstPerson.throwBoot();
     } else if (event.code === 'KeyG' && !event.repeat) {
       firstPerson.throwWarmProbe?.();
+    } else if (event.code === 'KeyK' && !event.repeat && !firstPerson.isBusy()) {
+      eye.updateMatrixWorld();
+      ray.setFromCamera(pointer.set(0, 0), eye);
+      let hatchIndex = firstPerson.pickHatch(ray);
+      if (hatchIndex < 0) hatchIndex = firstPerson.getOpenDoorHatchIndex?.() ?? -1;
+      firstPerson.knockBulkhead?.(hatchIndex);
     } else if (event.code === 'KeyM' && !event.repeat && !firstPerson.isBusy()) {
       eye.updateMatrixWorld();
       ray.setFromCamera(pointer.set(0, 0), eye);

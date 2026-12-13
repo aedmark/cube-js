@@ -1154,6 +1154,15 @@ body:has(.viewer.is-expanded) .inspector { visibility: hidden; }
   border-right-color: #ff6250;
   color: #ffb8ae;
 }
+.boot-hud[data-noise="warn"] {
+  border-left: 3px solid #ff9c42;
+  background: rgb(28 16 8 / 84%);
+}
+.boot-hud[data-noise="loud"] {
+  border-left: 3px solid #ff6250;
+  background: rgb(34 10 10 / 88%);
+  box-shadow: 0 0 12px rgb(255 98 80 / 22%);
+}
 
 .trap-overlay {
   position: absolute;

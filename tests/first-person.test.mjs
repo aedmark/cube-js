@@ -12,17 +12,24 @@ import {
 } from '../src/route-codec.mjs';
 import { buildShareUrl, parseUrlState } from '../src/url-state.mjs';
 import {
-  BOOT_PICKUP_RADIUS, CLIMB_SPEED_FEET_PER_SECOND, CRAWL_EYE_Y, CROUCH_EYE_Y, DEATH_STAGE_BOUND, DUCT_ENTRY_ALONG,
-  ESCAPE_SEQUENCE_DURATION_SEC, FLOOR_EYE_Y, FLOOR_FALL_RADIUS, GAMEPAD_DEADZONE, HATCH_PASS_LATERAL_LIMIT,
+  BOOT_PICKUP_RADIUS, BREATH_EXHAUST_CLEAR_RATIO, BREATH_EXHAUST_NOISE, BREATH_HOLD_MAX_SEC,
+  BREATH_HOLD_NOISE_SCALE, BREATH_RECOVERY_RATE, CLIMB_SPEED_FEET_PER_SECOND, CRAWL_EYE_Y, CROUCH_EYE_Y,
+  DEATH_STAGE_BOUND, DUCT_ENTRY_ALONG, ESCAPE_SEQUENCE_DURATION_SEC, FLOOR_EYE_Y, FLOOR_FALL_RADIUS, GAMEPAD_DEADZONE,
+  HATCH_CLOSE_DURATION_SEC, HATCH_OPEN_DURATION_SEC, HATCH_PASS_LATERAL_LIMIT,
+  HATCH_QUIET_CLOSE_DURATION_SEC, HATCH_QUIET_OPEN_DURATION_SEC,
   INTERIOR_HALF, LADDER_ZONE_ALONG, ROOM_HALF, RUN_SPEED_MULTIPLIER, SENSOR_LABELS, SHIFT_CYCLE_REAL_SECONDS,
-  SHIFT_LURCH_DURATION_SEC, SHIFT_WARNING_WINDOW_SECONDS, THRESHOLD_EYE_Y, TRAP_TELL_INITIAL_DELAY_SEC,
-  TRAP_TELL_INTERVAL_SEC, WALL_RUNG_CHANNEL_OFFSET, WALL_RUNG_STANDOFF, WARM_PROBE_CHARGES,
-  applyDeadzone, canPassHatchAperture, computeCeilingClimbPosition, computeChamberShiftStatus,
-  computeDeathStagePosition, computeEscapeProgress, computeFirstPersonTrapBeat, computeInertialLurchOffset, computeLiveShiftState,
-  computePreShiftTellIntensity, createBootInventory, createTrapAftermathStore, createWarmProbeInventory, doesBootTriggerTrap, doesTrapDestroyBoot, effectiveSpeedScale,
+  SHIFT_LURCH_DURATION_SEC, SHIFT_WARNING_WINDOW_SECONDS, SOUND_TRAP_TRIGGER_DB, THRESHOLD_EYE_Y, TRAP_TELL_INITIAL_DELAY_SEC,
+  TRAP_TELL_INTERVAL_SEC, WALL_KNOCK_NOISE, WALL_RUNG_CHANNEL_OFFSET, WALL_RUNG_STANDOFF, WARM_PROBE_CHARGES,
+  applyDeadzone, canPassHatchAperture, classifyNoiseFloor, classifyWallKnockEcho, computeBootImpactNoise,
+  computeCeilingClimbPosition, computeChamberShiftStatus,
+  computeDeathStagePosition, computeEscapeProgress, computeFirstPersonTrapBeat, computeHatchNoise,
+  computeHeartbeatCadence, computeInertialLurchOffset,
+  computeLiveShiftState, computeMovementNoise, computePreShiftTellIntensity, createBootInventory, createTrapAftermathStore,
+  createWarmProbeInventory, doesBootTriggerTrap, doesPlayerNoiseTriggerSoundTrap, doesTrapDestroyBoot, effectiveSpeedScale,
   evaluateHatchShearHazard, hatchFacePosition, isBridgeExitDocked, isInHatchCrawlspace, pickNearestWallRungAnchor,
   pickRandomSafeRoom, postureEyeY, postureSpeedScale, resolveEyeTargetY, resolveFootstepBarefoot,
-  resolveOccupiedRoomShift, resolvePostureHold, resolvePostureTap, resolveRespawnRoom, stepBootPhysics,
+  resolveOccupiedRoomShift, resolvePostureHold, resolvePostureTap, resolveRespawnRoom,
+  shouldHatchAlertAdjacentSoundTrap, stepBootPhysics, stepBreathHold,
   stepPlayerFloorFall, stepVerticalClimb, computeThumbstickAxes
 } from '../src/first-person.mjs';
 
@@ -901,4 +908,109 @@ test('P20-02 computeThumbstickAxes applies radial deadzone, clamping, and normal
   const diag = computeThumbstickAxes(-30, 30, 42, 0.16, {});
   assert.ok(diag.x < -0.5 && diag.y < -0.5);
   assert.ok(Math.hypot(diag.knobX, diag.knobY) <= 42.01);
+});
+
+test('P21-01 computeMovementNoise and doesPlayerNoiseTriggerSoundTrap gate acoustic triggers cleanly', () => {
+  const idle = computeMovementNoise({ moving: false });
+  const crawl = computeMovementNoise({ posture: 'crawl', moving: true });
+  const crouch = computeMovementNoise({ posture: 'crouch', moving: true });
+  const barefootWalk = computeMovementNoise({ posture: 'stand', moving: true, barefoot: true });
+  const bootedWalk = computeMovementNoise({ posture: 'stand', moving: true, barefoot: false });
+  const sprint = computeMovementNoise({ posture: 'stand', running: true, moving: true });
+
+  assert.ok(idle < crawl && crawl < crouch && crouch < barefootWalk);
+  assert.ok(barefootWalk < SOUND_TRAP_TRIGGER_DB);
+  assert.ok(SOUND_TRAP_TRIGGER_DB < bootedWalk && bootedWalk < sprint);
+
+  assert.equal(doesPlayerNoiseTriggerSoundTrap(crawl), false);
+  assert.equal(doesPlayerNoiseTriggerSoundTrap(crouch), false);
+  assert.equal(doesPlayerNoiseTriggerSoundTrap(barefootWalk), false);
+  assert.equal(doesPlayerNoiseTriggerSoundTrap(bootedWalk), true);
+  assert.equal(doesPlayerNoiseTriggerSoundTrap(sprint), true);
+
+  assert.ok(computeHatchNoise({ quiet: true }) < SOUND_TRAP_TRIGGER_DB);
+  assert.ok(computeHatchNoise({ quiet: false }) >= SOUND_TRAP_TRIGGER_DB);
+  assert.ok(computeHatchNoise({ slamming: true }) > computeHatchNoise({ quiet: false }));
+});
+
+test('P21-02 quiet-latch hatch durations and adjacent sound trap alert logic', () => {
+  assert.ok(HATCH_QUIET_OPEN_DURATION_SEC > HATCH_OPEN_DURATION_SEC);
+  assert.ok(HATCH_QUIET_CLOSE_DURATION_SEC > HATCH_CLOSE_DURATION_SEC);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: true, adjacentSensorType: 'sound' }), false);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'sound' }), true);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'motion' }), false);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'thermal' }), false);
+});
+
+test('P21-03 stepBreathHold, classifyNoiseFloor, and computeHeartbeatCadence model somatic stealth feedback', () => {
+  const scratch = {};
+  const hold1 = stepBreathHold({ holding: true, staminaSec: 2.0, exhausted: false, dtSec: 1.0 }, scratch);
+  assert.equal(hold1.active, true);
+  assert.equal(hold1.gasped, false);
+  assert.equal(hold1.exhausted, false);
+  assert.equal(hold1.staminaSec, 1.0);
+
+  const deplete = stepBreathHold({ holding: true, staminaSec: hold1.staminaSec, exhausted: false, dtSec: 1.2 }, scratch);
+  assert.equal(deplete.active, false);
+  assert.equal(deplete.gasped, true);
+  assert.equal(deplete.exhausted, true);
+  assert.equal(deplete.staminaSec, 0);
+  assert.ok(BREATH_EXHAUST_NOISE >= SOUND_TRAP_TRIGGER_DB);
+  assert.ok(BREATH_HOLD_NOISE_SCALE > 0 && BREATH_HOLD_NOISE_SCALE < 1);
+
+  const partialRec = stepBreathHold({ holding: false, staminaSec: 0.5, exhausted: true, dtSec: 1.0 }, scratch);
+  assert.ok(Math.abs(partialRec.staminaSec - (0.5 + BREATH_RECOVERY_RATE)) < 1e-6);
+  assert.equal(partialRec.exhausted, true);
+
+  const clearThresh = BREATH_HOLD_MAX_SEC * BREATH_EXHAUST_CLEAR_RATIO;
+  const fullRec = stepBreathHold({ holding: false, staminaSec: clearThresh, exhausted: true, dtSec: 0.1 }, scratch);
+  assert.equal(fullRec.exhausted, false);
+
+  const quiet = classifyNoiseFloor(0.04);
+  assert.equal(quiet.tier, 'quiet');
+  assert.equal(quiet.bars, '▁');
+  const warn = classifyNoiseFloor(SOUND_TRAP_TRIGGER_DB * 0.7);
+  assert.equal(warn.tier, 'warn');
+  assert.equal(warn.bars, '▁▂▄');
+  const loud = classifyNoiseFloor(SOUND_TRAP_TRIGGER_DB);
+  assert.equal(loud.tier, 'loud');
+  assert.equal(loud.bars, '▁▂▄█');
+
+  const unarmed = computeHeartbeatCadence(false, 0.5, false);
+  assert.equal(unarmed.active, false);
+  const calm = computeHeartbeatCadence(true, 0.05, false);
+  const anxious = computeHeartbeatCadence(true, 0.44, false);
+  const steady = computeHeartbeatCadence(true, 0.44, true);
+  assert.equal(calm.active, true);
+  assert.ok(anxious.intervalSec < calm.intervalSec);
+  assert.ok(anxious.intensity > calm.intensity);
+  assert.ok(steady.intervalSec > anxious.intervalSec);
+  assert.ok(steady.intensity < anxious.intensity);
+});
+
+test('P21-04 classifyWallKnockEcho and computeBootImpactNoise distinguish surface echoes and bait rules', () => {
+  const scratch = {};
+  const ch = classifyWallKnockEcho({ isVoid: false, adjacentTrapped: true, adjacentSensorType: 'sound', doorOpen: false });
+  assert.equal(ch.surface, 'chamber');
+  assert.equal(ch.alertsAdjacentSoundTrap, false);
+  assert.ok(ch.decaySec < 0.7);
+
+  const openSound = classifyWallKnockEcho({ isVoid: false, adjacentTrapped: true, adjacentSensorType: 'sound', doorOpen: true }, scratch);
+  assert.equal(openSound, scratch);
+  assert.equal(openSound.alertsAdjacentSoundTrap, true);
+
+  const vd = classifyWallKnockEcho({ isVoid: true, isDockedBridge: false });
+  assert.equal(vd.surface, 'void');
+  assert.ok(vd.decaySec > 1.0);
+  assert.equal(vd.alertsAdjacentSoundTrap, false);
+
+  const br = classifyWallKnockEcho({ isVoid: true, isDockedBridge: true });
+  assert.equal(br.surface, 'bridge');
+  assert.ok(br.resonance > ch.resonance && ch.resonance > vd.resonance);
+
+  assert.ok(WALL_KNOCK_NOISE >= SOUND_TRAP_TRIGGER_DB);
+  assert.equal(computeBootImpactNoise(0, false), 0);
+  assert.ok(computeBootImpactNoise(6, false) > SOUND_TRAP_TRIGGER_DB);
+  assert.ok(computeBootImpactNoise(2, true) > computeBootImpactNoise(2, false));
+  assert.equal(computeBootImpactNoise(50, true), 1);
 });

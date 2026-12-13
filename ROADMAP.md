@@ -131,7 +131,25 @@ IDs are permanent. Keep the evidence with each finished item.
 
 ## Phase 21: Stealth and acoustic mechanics
 
-- [ ] P21-01 Add player noise emission model (sprint, walk, crouch, crawl, barefoot vs. booted, and hatch slam/creak) gating `sound`-sensor traps so slow crouch/crawl or barefoot movement can sneak past acoustic triggers (`src/first-person/movement.mjs`, `src/first-person.mjs`).
-- [ ] P21-02 Add quiet-latch hatch opening (hold `C` + `E` to slowly unseal Door A/B with reduced acoustic signature) vs. loud fast-crank opening that can alert adjacent `sound`-sensor traps (`src/first-person.mjs`, `src/audio.mjs`).
-- [ ] P21-03 Add diegetic acoustic HUD & somatic feedback (subtle noise-floor meter on `[data-boot-hud]` / console bezel, breath-hold steadiness on `Shift` while crouching, and audible heartbeat/breathing intensity when inside an armed chamber) (`src/audio.mjs`, `src/first-person.mjs`, `index.html`, `site.css`).
-- [ ] P21-04 Add acoustic decoy/echo interactions: thrown boots and metallic wall knocks (`K` or knock action) propagate sound waves that test or bait `sound`-sensor traps and reveal hollow vs. void faces by echo decay (`src/first-person/boot-probe.mjs`, `src/audio.mjs`).
+- [x] P21-01 Add player noise emission model (sprint, walk, crouch, crawl, barefoot vs. booted, and hatch slam/creak) gating `sound`-sensor traps so slow crouch/crawl or barefoot movement can sneak past acoustic triggers (`src/first-person/movement.mjs`, `src/first-person.mjs`).
+- [x] P21-02 Add quiet-latch hatch opening (hold `C` + `E` to slowly unseal Door A/B with reduced acoustic signature) vs. loud fast-crank opening that can alert adjacent `sound`-sensor traps (`src/first-person.mjs`, `src/audio.mjs`).
+- [x] P21-03 Add diegetic acoustic HUD & somatic feedback (subtle noise-floor meter on `[data-boot-hud]` / console bezel, breath-hold steadiness on `Shift` while crouching, and audible heartbeat/breathing intensity when inside an armed chamber) (`src/audio.mjs`, `src/first-person.mjs`, `index.html`, `site.css`).
+- [x] P21-04 Add acoustic decoy/echo interactions: thrown boots and metallic wall knocks (`K` or knock action) propagate sound waves that test or bait `sound`-sensor traps and reveal hollow vs. void faces by echo decay (`src/first-person/boot-probe.mjs`, `src/audio.mjs`).
+
+## Phase 22: Acoustic, thermal, and mechanical trap expansion (Batch 1)
+
+- [ ] P22-01 Implement `pendulum-scythes` ("Counterweighted pendulum blades", `sound` sensor) with overhead track drop/bisecting arcs in `src/traps/rig-acoustic.mjs`, `src/lattice.mjs`, `src/ragdoll.mjs`, and `src/audio.mjs`.
+- [ ] P22-02 Implement `shrapnel-vortex` ("Centrifugal glass tornado", `sound` sensor) with floor louvers, swirling glass shard ribbon, and floor scatter aftermath.
+- [ ] P22-03 Implement `needle-loom` ("Acoustic tension harp wires", `sound` sensor) with sympathetic piano-wire grid constriction and clean slice aftermath.
+- [ ] P22-04 Implement `steam-autoclave` ("Superheated steam autoclave", `thermal` sensor) with Door B condensation tell, manifold steam fill, blistering collapse, and relief wisps.
+- [ ] P22-05 Implement `induction-furnace` ("Infrared induction kiln", `thermal` sensor) with Door B heat shimmer tell, glowing wall coils, 120 Hz transformer hum, and char aftermath.
+- [ ] P22-06 Implement `floor-maw` ("Iris pit & counter-auger", `motion` sensor) with collapsing 3×3 floor diaphragm plates, counter-rotating teeth sparks, and resealing pit aftermath.
+
+## Phase 23: Cinema-homage and spectacle trap expansion (Batch 2)
+
+- [ ] P23-01 Implement `flood-chamber` ("Submersion flood lock", `motion` sensor) with rising caustic water plane, underwater low-pass audio sweep, floating/sinking ragdoll, and drain sheen in `src/traps/rig-cinema.mjs`, `src/ragdoll.mjs`, and `src/audio.mjs`.
+- [ ] P23-02 Implement `sentinel-sphere` ("Silver sentinel drill sphere", `sound` sensor, *Phantasm* homage) with flying chrome sphere figure-eights, twin-prong forehead drill impact, and arterial exhaust jet.
+- [ ] P23-03 Implement `gamma-pulse` ("Cherenkov radiation purge", `thermal` sensor) with lead shutter reveal, Cherenkov-blue core glow, Geiger roar, and blistered collapse.
+- [ ] P23-04 Implement `abyss-drop` ("Bottomless shaft drop", `motion` sensor) with four-corner floor bolt shear, endless vertical megastructure plunge, overhead tumbling ragdoll view, and slab reseal.
+- [ ] P23-05 Implement `sentry-turrets` ("Automated .50-cal turrets", `motion` sensor) with ceiling corner pods, dual laser rangefinder lock-on, muzzle-flash tracers, and brass casing scatter.
+- [ ] P23-06 Implement `hemorrhage-dart` ("Hyperbaric bloat dart", `thermal` sensor, *The Boys* homage) with pinhole bio-dart strike, third-person limb/torso inflation, and bursting crimson splatter.

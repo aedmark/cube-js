@@ -654,29 +654,33 @@ export function createTerminalAudio() {
     tone(800, 800, 0.040, 'sine', 0.14, 0.140, 0, true);
   }
 
-  function hatch(opening = true, pos = null) {
+  function hatch(opening = true, pos = null, quiet = false) {
     withSpatialPosition(pos, () => {
+      const gainScale = quiet ? 0.35 : 1.0;
+      const stepSpacing = quiet ? 0.095 : 0.048;
       // Stage 1: metallic lever ratchet & bolt clunk
       for (let i = 0; i < 3; i++) {
-        const d = i * 0.048;
-        noiseBurst(0.005, 2400 + i * 320, 2.2, 0.14, d, true);
-        tone(1650 + i * 240, 1100, 0.018, 'triangle', 0.055, d, 0, true);
+        const d = i * stepSpacing;
+        noiseBurst(quiet ? 0.004 : 0.005, (quiet ? 1600 : 2400) + i * 260, 2.2, 0.14 * gainScale, d, true);
+        tone((quiet ? 1150 : 1650) + i * 200, quiet ? 820 : 1100, 0.018, 'triangle', 0.055 * gainScale, d, 0, true);
       }
-      tone(opening ? 185 : 135, opening ? 68 : 50, 0.14, 'triangle', 0.22, 0.02, 0, true);
+      tone(opening ? 185 : 135, opening ? 68 : 50, quiet ? 0.10 : 0.14, 'triangle', 0.22 * gainScale, 0.02, 0, true);
 
       // Stage 2: compressed-air pneumatic seal hiss
       if (opening) {
-        noiseBurst(0.014, 2900, 1.5, 0.16, 0.10, true);
-        filteredNoiseSweep(0.42, 3600, 1350, 1.7, 0.15, 0.11, true);
+        noiseBurst(0.014, quiet ? 1950 : 2900, 1.5, 0.16 * gainScale, 0.10, true);
+        filteredNoiseSweep(quiet ? 0.72 : 0.42, quiet ? 2200 : 3600, quiet ? 950 : 1350, 1.7, 0.15 * gainScale, 0.12, true);
       } else {
-        filteredNoiseSweep(0.34, 1150, 2700, 1.9, 0.12, 0.26, true);
+        filteredNoiseSweep(quiet ? 0.62 : 0.34, 1150, quiet ? 1800 : 2700, 1.9, 0.12 * gainScale, 0.26, true);
       }
 
       // Stage 3: heavy bulkhead slide/hinge sweep & damped stop
-      filteredNoiseSweep(0.52, opening ? 420 : 720, opening ? 780 : 360, 4.2, 0.11, 0.18, true);
-      tone(opening ? 310 : 250, opening ? 230 : 175, 0.28, 'triangle', 0.065, 0.18, 1200, true);
-      tone(90, 38, 0.11, 'sine', 0.16, 0.64, 0, true);
-      noiseBurst(0.018, 1450, 1.8, 0.11, 0.64, true);
+      filteredNoiseSweep(quiet ? 1.25 : 0.52, opening ? 360 : 620, opening ? 640 : 320, 4.2, 0.11 * gainScale, 0.18, true);
+      tone(opening ? 310 : 250, opening ? 230 : 175, quiet ? 0.45 : 0.28, 'triangle', 0.065 * gainScale, 0.18, 1200, true);
+      if (!quiet) {
+        tone(90, 38, 0.11, 'sine', 0.16, 0.64, 0, true);
+        noiseBurst(0.018, 1450, 1.8, 0.11, 0.64, true);
+      }
     });
   }
 
@@ -1125,6 +1129,46 @@ export function createTerminalAudio() {
     });
   }
 
+  function heartbeat(intensity = 0.4) {
+    if (!ready()) return;
+    const amp = Math.min(1, Math.max(0.1, Number.isFinite(intensity) ? intensity : 0.4));
+    tone(56, 36, 0.14, 'sine', 0.12 * amp, 0, 120, false);
+    tone(92, 54, 0.08, 'triangle', 0.04 * amp, 0, 160, false);
+    tone(50, 32, 0.12, 'sine', 0.085 * amp, 0.17, 110, false);
+  }
+
+  function breath(exhale = true, intensity = 0.35) {
+    if (!ready()) return;
+    const amp = Math.min(1, Math.max(0.1, Number.isFinite(intensity) ? intensity : 0.35));
+    if (exhale) {
+      filteredNoiseSweep(0.32, 780, 360, 1.6, 0.085 * amp, 0, false);
+      if (amp >= 0.7) {
+        noiseBurst(0.04, 1150, 1.8, 0.05 * amp, 0.02, false);
+      }
+    } else {
+      filteredNoiseSweep(0.28, 380, 720, 1.8, 0.055 * amp, 0, false);
+    }
+  }
+
+  function wallKnock(surface = 'chamber', pos = null) {
+    if (!ready()) return;
+    withSpatialPosition(pos, () => {
+      tone(640, 290, 0.045, 'triangle', 0.08, 0, 1800, true);
+      noiseBurst(0.015, 2200, 2.4, 0.06, 0, true);
+      if (surface === 'void') {
+        tone(190, 145, 0.75, 'sine', 0.055, 0.05, 420, true);
+        tone(220, 175, 0.55, 'sine', 0.032, 0.34, 480, true);
+        filteredNoiseSweep(0.85, 680, 240, 2.6, 0.035, 0.06, true);
+      } else if (surface === 'bridge') {
+        tone(138, 118, 0.48, 'triangle', 0.07, 0.03, 360, true);
+        tone(276, 248, 0.32, 'sine', 0.035, 0.06, 620, true);
+      } else {
+        tone(260, 165, 0.18, 'triangle', 0.055, 0.02, 520, true);
+        noiseBurst(0.025, 920, 2.0, 0.03, 0.05, true);
+      }
+    });
+  }
+
   return {
     isEnabled: () => enabled,
     setEnabled,
@@ -1149,6 +1193,9 @@ export function createTerminalAudio() {
     bridgeSweep,
     shiftRumble,
     hatchShear,
-    trapTell
+    trapTell,
+    heartbeat,
+    breath,
+    wallKnock
   };
 }

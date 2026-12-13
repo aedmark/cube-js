@@ -75,6 +75,8 @@ test('P8-01 createTerminalAudio degrades safely without Web Audio in Node', () =
   audio.bootImpact(0.9, true);
   audio.hatch(true);
   audio.hatch(false);
+  audio.hatch(true, null, true);
+  audio.hatch(false, null, true);
   audio.dock();
   audio.alarm();
   audio.trapSequence('razor-wire');
@@ -100,6 +102,12 @@ test('P8-01 createTerminalAudio degrades safely without Web Audio in Node', () =
   audio.shiftRumble(false, true);
   audio.shiftRumble(true, true);
   audio.hatchShear();
+  audio.heartbeat(0.5);
+  audio.breath(false, 0.3);
+  audio.breath(true, 0.85);
+  audio.wallKnock('chamber');
+  audio.wallKnock('void', { x: 0, y: 0, z: -7 });
+  audio.wallKnock('bridge');
   audio.click();
 });
 
