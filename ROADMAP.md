@@ -128,3 +128,10 @@ IDs are permanent. Keep the evidence with each finished item.
 
 - [x] P20-01 Add diegetic crawlspace visual tells for thermal traps (heat shimmer, frost condensation on Door B) and a limited warm probe option (`src/chamber.mjs`, `src/first-person.mjs`).
 - [x] P20-02 Add opt-in touch/mobile First-person controls (virtual thumbstick + tap-to-interact/crouch/throw) under `(pointer: coarse)` (`src/first-person.mjs`, `index.html`, `site.css`).
+
+## Phase 21: Stealth and acoustic mechanics
+
+- [ ] P21-01 Add player noise emission model (sprint, walk, crouch, crawl, barefoot vs. booted, and hatch slam/creak) gating `sound`-sensor traps so slow crouch/crawl or barefoot movement can sneak past acoustic triggers (`src/first-person/movement.mjs`, `src/first-person.mjs`).
+- [ ] P21-02 Add quiet-latch hatch opening (hold `C` + `E` to slowly unseal Door A/B with reduced acoustic signature) vs. loud fast-crank opening that can alert adjacent `sound`-sensor traps (`src/first-person.mjs`, `src/audio.mjs`).
+- [ ] P21-03 Add diegetic acoustic HUD & somatic feedback (subtle noise-floor meter on `[data-boot-hud]` / console bezel, breath-hold steadiness on `Shift` while crouching, and audible heartbeat/breathing intensity when inside an armed chamber) (`src/audio.mjs`, `src/first-person.mjs`, `index.html`, `site.css`).
+- [ ] P21-04 Add acoustic decoy/echo interactions: thrown boots and metallic wall knocks (`K` or knock action) propagate sound waves that test or bait `sound`-sensor traps and reveal hollow vs. void faces by echo decay (`src/first-person/boot-probe.mjs`, `src/audio.mjs`).
