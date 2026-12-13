@@ -24,10 +24,20 @@ Keep changes independently reviewable. Check architecture and decisions before c
 | `index.html` | Explorer shell and film context |
 | `site.css` | Presentation, layout, and responsive controls |
 | `src/lattice.mjs` | Room coordinates, hatch relations, and codes |
-| `src/explorer.mjs` | Overview scene, camera, and interaction |
+| `src/explorer.mjs` | Thin coordinator facade for camera modes, input, and render loop |
+| `src/overview-scene.mjs` | Overview instanced lattice scene, orbit camera, picking, solve markers, route trail, and ghost marker |
+| `src/first-person.mjs` | First-person controller facade, pointer lock, crossing/frame loop, and live telemetry |
+| `src/first-person/` | Pure movement/climbing (`movement.mjs`), boot-probing (`boot-probe.mjs`), and survival/death-cam/shift helpers (`survival.mjs`) |
+| `src/presentation.mjs` | 7-chapter presentation tour director and readouts |
+| `src/console-ui.mjs` | Fullscreen manager, CRT phosphor/audio bezel controls, and room inspector |
+| `src/url-state.mjs` | Sanitized URL deep-linking (`?room=`, `?cut=`, `?shift=`, `?view=`) and share URL builder |
+| `src/route-codec.mjs` | Pure-function route/ghost recorder, encoder/decoder, JSON import/export, and sampler |
 | `src/chamber.mjs` | Procedural set geometry and lighting |
-| `src/traps.mjs` | Procedural film trap rigs and fallen explorer silhouette |
-| `src/cinema.mjs` | Procedural environment, PBR maps, dust, and HDR post-processing |
+| `src/traps.mjs` | Facade composing the 11-trap rig, aftermath visuals, and fallen explorer silhouette |
+| `src/traps/` | Trap submodules: `shared.mjs`, `fallen-figure.mjs`, `rig-classic.mjs`, and `rig-expanded.mjs` |
+| `src/ragdoll.mjs` | Procedural Verlet ragdoll skeleton and trap-specific death pose driver |
+| `src/cinema.mjs` | Procedural environment, PBR maps, dust, and HDR/CRT post-processing |
+| `src/audio.mjs` | Buildless synthesized Web Audio CRT hum, tape hiss, and terminal telemetry cues |
 | `src/bridge-cycle.mjs` | Proposed bridge circuit and occupancy at each shift |
 | `src/bridge-view.mjs` | Bridge circuit scene and shared motion playback |
 | `src/lattice-motion.mjs` | Full-lattice shift schedule and occupancy |
@@ -39,6 +49,7 @@ Keep changes independently reviewable. Check architecture and decisions before c
 | `docs/ARCHITECTURE.md` | System boundaries and invariants |
 | `docs/DECISIONS.md` | Decisions and open questions |
 | `tools/check_docs.py` | Manifold documentation checks |
+| `tools/build_static.mjs` | Static release packager (`npm run build`) with `modulepreload` injection |
 
 Use readable JavaScript modules, original procedural geometry, and native HTML controls. Keep the app buildless. Do not hand-edit the vendored library. Browser code must run on the served page with no remote requests.
 

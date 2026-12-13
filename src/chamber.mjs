@@ -1,6 +1,6 @@
 import { INTERIOR_SIZE_FEET, ROOM_SIZE_FEET, worldAxis } from './lattice.mjs';
 import { createAtmosphericDust, createBrushedMetalMaps } from './cinema.mjs';
-import { createFallenFigure, createTrapRig } from './traps.mjs';
+import { createFallenFigure, createThrownBoot, createTrapRig } from './traps.mjs';
 
 const HALF = INTERIOR_SIZE_FEET / 2;
 const PITCH_HALF = ROOM_SIZE_FEET / 2;
@@ -426,49 +426,100 @@ function panelMaps(T) {
   return { map, emissiveMap, roughnessMap, metalnessMap, normalMap };
 }
 
-function drawPlaqueCanvas(canvas, codes) {
-  const ctx = canvas.getContext('2d');
-  const w = canvas.width;
-  const h = canvas.height;
+function drawPlaqueCanvas(colorCanvas, bumpCanvas, codes) {
+  const ctx = colorCanvas.getContext('2d');
+  const bCtx = bumpCanvas.getContext('2d');
+  const w = colorCanvas.width;
+  const h = colorCanvas.height;
 
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#1e2831');
-  bg.addColorStop(0.5, '#2b3844');
-  bg.addColorStop(1, '#171f26');
-  ctx.fillStyle = bg;
+  // Brushed stainless steel base
+  const steelBg = ctx.createLinearGradient(0, 0, w, h);
+  steelBg.addColorStop(0, '#b2bac2');
+  steelBg.addColorStop(0.28, '#cfd6dc');
+  steelBg.addColorStop(0.55, '#9ea7b0');
+  steelBg.addColorStop(0.82, '#c8d0d6');
+  steelBg.addColorStop(1, '#a9b2ba');
+  ctx.fillStyle = steelBg;
   ctx.fillRect(0, 0, w, h);
 
-  // Brushed horizontal grain
-  ctx.fillStyle = 'rgba(255,255,255,0.035)';
-  for (let y = 4; y < h; y += 3) ctx.fillRect(0, y, w, 1);
+  bCtx.fillStyle = '#c8c8c8';
+  bCtx.fillRect(0, 0, w, h);
 
-  // Recessed machined border & rivets
-  ctx.strokeStyle = '#536775';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(5, 5, w - 10, h - 10);
-  ctx.strokeStyle = '#0c1217';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(9, 9, w - 18, h - 18);
-
-  ctx.fillStyle = '#8fa4b2';
-  for (const [rx, ry] of [[18, 18], [w - 18, 18], [18, h - 18], [w - 18, h - 18]]) {
-    ctx.beginPath();
-    ctx.arc(rx, ry, 4, 0, Math.PI * 2);
-    ctx.fill();
+  // Fine horizontal brushed-steel grain
+  for (let y = 1; y < h; y += 2) {
+    const shade = (y % 4 === 0) ? 'rgba(255,255,255,0.065)' : 'rgba(25,30,36,0.045)';
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, y, w, 1);
+    bCtx.fillStyle = (y % 4 === 0) ? '#d2d2d2' : '#bebebe';
+    bCtx.fillRect(0, y, w, 1);
   }
 
+  // Machined bevel highlight & subtle recessed border groove
+  ctx.strokeStyle = '#e5ebf0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(2, 2, w - 4, h - 4);
+  ctx.strokeStyle = '#535b64';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+  ctx.strokeStyle = '#e2e8ed';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+
+  bCtx.strokeStyle = '#323232';
+  bCtx.lineWidth = 3;
+  bCtx.strokeRect(8, 8, w - 16, h - 16);
+
+  // Corner countersunk machine screws
+  for (const [rx, ry] of [[20, 20], [w - 20, 20], [20, h - 20], [w - 20, h - 20]]) {
+    ctx.fillStyle = '#4e565e';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#bcc4cc';
+    ctx.beginPath();
+    ctx.arc(rx - 0.5, ry - 0.5, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#383e45';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(rx - 2.5, ry - 1.5);
+    ctx.lineTo(rx + 2.5, ry + 1.5);
+    ctx.stroke();
+
+    bCtx.fillStyle = '#555555';
+    bCtx.beginPath();
+    bCtx.arc(rx, ry, 5, 0, Math.PI * 2);
+    bCtx.fill();
+  }
+
+  // Engraved old-school elevator-style numerals (no header label)
+  const slots = [w * 0.21, w * 0.50, w * 0.79];
+  const fontSpec = '700 54px "DIN Alternate", "Bahnschrift", "Arial Narrow", "Liberation Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '600 12px "IBM Plex Mono", Consolas, monospace';
-  ctx.fillStyle = '#7eb8c4';
-  ctx.fillText('THRESHOLD // HATCH CODES', w / 2, 22);
+  ctx.font = fontSpec;
+  bCtx.textAlign = 'center';
+  bCtx.textBaseline = 'middle';
+  bCtx.font = fontSpec;
 
-  const label = codes.join('   ');
-  ctx.font = '700 44px "IBM Plex Mono", Consolas, monospace';
-  ctx.fillStyle = '#090e12';
-  ctx.fillText(label, w / 2 + 2, 60);
-  ctx.fillStyle = '#ecf7fa';
-  ctx.fillText(label, w / 2, 58);
+  const midY = h / 2 + 2;
+  for (let i = 0; i < 3; i++) {
+    const code = codes[i] ?? '---';
+    const x = slots[i];
+
+    // Lower-right bright specular bevel edge & upper-left cut wall
+    ctx.fillStyle = 'rgba(244, 248, 252, 0.72)';
+    ctx.fillText(code, x + 1.4, midY + 1.4);
+    ctx.fillStyle = '#464d54';
+    ctx.fillText(code, x - 0.8, midY - 0.8);
+    // Deep acid/mechanical-etched dark trough
+    ctx.fillStyle = '#1b2026';
+    ctx.fillText(code, x, midY);
+
+    // Deep recessed groove in bump map
+    bCtx.fillStyle = '#181818';
+    bCtx.fillText(code, x, midY);
+  }
 }
 
 function createVentMaterial(T) {
@@ -518,6 +569,185 @@ function createVentMaterial(T) {
   });
 }
 
+function drawChalkMarkCanvas(canvas, mark) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (!mark || mark === 'CLEAR') return;
+
+  const styles = {
+    SAFE: { stroke: 'rgba(232, 248, 240, 0.90)', glow: 'rgba(130, 245, 200, 0.35)', glyph: '✓ SAFE' },
+    TRAP: { stroke: 'rgba(255, 134, 108, 0.94)', glow: 'rgba(255, 82, 58, 0.42)', glyph: '✕ TRAP' },
+    VOID: { stroke: 'rgba(166, 232, 255, 0.92)', glow: 'rgba(110, 210, 255, 0.35)', glyph: '∅ VOID' }
+  };
+  const cfg = styles[mark];
+  if (!cfg) return;
+
+  ctx.save();
+  ctx.strokeStyle = cfg.stroke;
+  ctx.fillStyle = cfg.stroke;
+  ctx.shadowColor = cfg.glow;
+  ctx.shadowBlur = 6;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(14, 12);
+  ctx.lineTo(w - 14, 10);
+  ctx.lineTo(w - 16, h - 12);
+  ctx.lineTo(12, h - 10);
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.font = '700 34px ui-monospace, "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(cfg.glyph, w / 2, h / 2 + 2);
+  ctx.restore();
+}
+
+function createGhostFigure(T) {
+  const root = new T.Group();
+  root.visible = false;
+  const holoMat = new T.MeshBasicMaterial({
+    color: '#64f6ff',
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false
+  });
+  const wireMat = new T.MeshBasicMaterial({
+    color: '#c8ffff',
+    wireframe: true,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false
+  });
+
+  const bodyRoot = new T.Group();
+  root.add(bodyRoot);
+
+  const torso = new T.Group();
+  torso.position.set(0, 3.05, 0);
+  bodyRoot.add(torso);
+  const torsoMesh = new T.Mesh(new T.BoxGeometry(1.18, 1.85, 0.62), holoMat);
+  torsoMesh.position.y = 0.82;
+  const torsoWire = new T.Mesh(new T.BoxGeometry(1.22, 1.89, 0.66), wireMat);
+  torsoWire.position.y = 0.82;
+  torso.add(torsoMesh, torsoWire);
+
+  const head = new T.Mesh(new T.SphereGeometry(0.42, 12, 10), holoMat);
+  head.position.set(0, 2.25, 0);
+  const headWire = new T.Mesh(new T.SphereGeometry(0.44, 10, 8), wireMat);
+  headWire.position.copy(head.position);
+  torso.add(head, headWire);
+
+  const limbGeo = new T.BoxGeometry(0.32, 1.48, 0.34);
+  const leftArm = new T.Group();
+  leftArm.position.set(-0.78, 1.68, 0);
+  const leftArmMesh = new T.Mesh(limbGeo, holoMat);
+  leftArmMesh.position.y = -0.68;
+  leftArm.add(leftArmMesh);
+
+  const rightArm = new T.Group();
+  rightArm.position.set(0.78, 1.68, 0);
+  const rightArmMesh = new T.Mesh(limbGeo, holoMat);
+  rightArmMesh.position.y = -0.68;
+  rightArm.add(rightArmMesh);
+  torso.add(leftArm, rightArm);
+
+  const legGeo = new T.BoxGeometry(0.38, 1.60, 0.40);
+  const leftLeg = new T.Group();
+  leftLeg.position.set(-0.34, 3.0, 0);
+  const leftLegMesh = new T.Mesh(legGeo, holoMat);
+  leftLegMesh.position.y = -0.78;
+  leftLeg.add(leftLegMesh);
+
+  const rightLeg = new T.Group();
+  rightLeg.position.set(0.34, 3.0, 0);
+  const rightLegMesh = new T.Mesh(legGeo, holoMat);
+  rightLegMesh.position.y = -0.78;
+  rightLeg.add(rightLegMesh);
+  bodyRoot.add(leftLeg, rightLeg);
+
+  function setPose({ x = 0, y = 0, z = 0, yaw = 0, posture = 'walk', phase = 0, visible = true } = {}) {
+    root.visible = Boolean(visible);
+    if (!root.visible) return;
+    root.position.set(x, y, z);
+    root.rotation.y = yaw;
+    holoMat.opacity = 0.34 + 0.12 * (0.5 + 0.5 * Math.sin(phase * 6));
+    wireMat.opacity = 0.18 + 0.10 * (0.5 + 0.5 * Math.cos(phase * 5));
+
+    const stride = Math.sin(phase * 6.4);
+    if (posture === 'crouch' || posture === 'crawl' || posture === 'hatch') {
+      bodyRoot.position.y = posture === 'hatch' ? -1.35 : -1.05;
+      torso.rotation.x = posture === 'hatch' ? 0.65 : 0.42;
+      leftArm.rotation.x = -0.65 + stride * 0.42;
+      rightArm.rotation.x = -0.65 - stride * 0.42;
+      leftLeg.rotation.x = 0.72 - stride * 0.35;
+      rightLeg.rotation.x = 0.72 + stride * 0.35;
+    } else if (posture === 'climb') {
+      bodyRoot.position.y = -0.35;
+      torso.rotation.x = 0.18;
+      leftArm.rotation.x = -1.75 + stride * 0.65;
+      rightArm.rotation.x = -1.75 - stride * 0.65;
+      leftLeg.rotation.x = -0.45 - stride * 0.50;
+      rightLeg.rotation.x = -0.45 + stride * 0.50;
+    } else if (posture === 'stand') {
+      bodyRoot.position.y = 0;
+      torso.rotation.x = 0.03;
+      leftArm.rotation.x = Math.sin(phase * 1.4) * 0.05;
+      rightArm.rotation.x = -Math.sin(phase * 1.4) * 0.05;
+      leftLeg.rotation.x = 0;
+      rightLeg.rotation.x = 0;
+    } else {
+      bodyRoot.position.y = Math.abs(stride) * 0.08;
+      torso.rotation.x = 0.08;
+      leftArm.rotation.x = stride * 0.52;
+      rightArm.rotation.x = -stride * 0.52;
+      leftLeg.rotation.x = -stride * 0.58;
+      rightLeg.rotation.x = stride * 0.58;
+    }
+  }
+
+  return { root, setPose };
+}
+
+export function computeChamberLightingModulation({
+  timeSec = 0,
+  brownoutRemaining = 0,
+  preShiftIntensity = 0,
+  emergency = false,
+  reducedMotion = false
+} = {}, out = null) {
+  const res = out ?? { panelIntensity: 1, lightScale: 1, emergencyBlend: 0 };
+  const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
+  const emergencyTarget = (emergency ? 0.55 : 0) + (preShiftIntensity > 0 ? preShiftIntensity * 0.32 : 0);
+  res.emergencyBlend = Math.max(0, Math.min(0.72, emergencyTarget));
+
+  if (reducedMotion) {
+    res.panelIntensity = 1;
+    res.lightScale = 1;
+    return res;
+  }
+
+  const flicker = 1 + Math.sin(safeTime * 19.3) * 0.014 + Math.sin(safeTime * 47.1) * 0.008;
+  const dipWave = Math.sin(safeTime * 2.3) * Math.sin(safeTime * 7.1);
+  const ballastDip = dipWave > 0.92 ? (1 - (dipWave - 0.92) * 1.6) : 1;
+  const bNorm = brownoutRemaining > 0 ? Math.max(0, Math.min(1, brownoutRemaining / 1.2)) : 0;
+  const brownoutFactor = 1 - bNorm * 0.52 * (0.78 + 0.22 * Math.sin(safeTime * 38));
+
+  res.panelIntensity = Math.max(0.35, Math.min(1.15, flicker * ballastDip * brownoutFactor));
+  res.lightScale = Math.max(0.38, Math.min(1.12, (0.96 + 0.04 * flicker) * brownoutFactor));
+  return res;
+}
+
+export function classifyThermalTell(trapType) {
+  if (trapType === 'flamethrower' || trapType === 'laser-grid') return 'heat';
+  if (trapType === 'cryo-vent') return 'frost';
+  return null;
+}
+
 export function createChamber(T, envMap = null) {
   const scene = new T.Scene();
   scene.background = new T.Color('#090e13');
@@ -542,7 +772,8 @@ export function createChamber(T, envMap = null) {
   scene.add(dust);
 
   const fallenFigure = createFallenFigure(T);
-  scene.add(fallenFigure);
+  const thrownBoot = createThrownBoot(T);
+  scene.add(fallenFigure, thrownBoot);
 
   const box = new T.BoxGeometry();
   const cylinder = new T.CylinderGeometry(1, 1, 1, 14);
@@ -688,6 +919,7 @@ export function createChamber(T, envMap = null) {
     const statusBars = [];
     const doorControls = [];
     const plaques = [];
+    const chalkMarks = [];
     const traps = createTrapRig(T);
     group.add(traps.root);
 
@@ -755,23 +987,28 @@ export function createChamber(T, envMap = null) {
       if (includePlaques) {
         const plaqueCanvas = document.createElement('canvas');
         plaqueCanvas.width = 512;
-        plaqueCanvas.height = 96;
-        drawPlaqueCanvas(plaqueCanvas, ['000', '000', '000']);
+        plaqueCanvas.height = 112;
+        const plaqueBumpCanvas = document.createElement('canvas');
+        plaqueBumpCanvas.width = 512;
+        plaqueBumpCanvas.height = 112;
+        drawPlaqueCanvas(plaqueCanvas, plaqueBumpCanvas, ['000', '000', '000']);
+
         const plaqueTex = new T.CanvasTexture(plaqueCanvas);
         plaqueTex.colorSpace = T.SRGBColorSpace;
         plaqueTex.anisotropy = 4;
+        const plaqueBumpTex = new T.CanvasTexture(plaqueBumpCanvas);
+        plaqueBumpTex.anisotropy = 4;
 
         const plaqueMat = new T.MeshStandardMaterial({
           map: plaqueTex,
-          emissive: new T.Color('#8ad4e0'),
-          emissiveMap: plaqueTex,
-          emissiveIntensity: 0.28,
-          metalness: 0.65,
-          roughness: 0.36
+          bumpMap: plaqueBumpTex,
+          bumpScale: 0.032,
+          metalness: 0.86,
+          roughness: 0.30
         });
         const plaqueGroup = new T.Group();
-        part(plaqueGroup, steel, 0, -HATCH / 2 + 0.012, ventZ, 2.36, 0.016, 0.46, false);
-        const plaqueMesh = new T.Mesh(new T.PlaneGeometry(2.30, 0.40), plaqueMat);
+        part(plaqueGroup, aluminum, 0, -HATCH / 2 + 0.012, ventZ, 2.36, 0.016, 0.48, false);
+        const plaqueMesh = new T.Mesh(new T.PlaneGeometry(2.30, 0.44), plaqueMat);
         plaqueMesh.position.set(0, -HATCH / 2 + 0.022, ventZ);
         plaqueMesh.rotation.order = 'YXZ';
         plaqueMesh.rotation.set(-Math.PI / 2, Math.PI, 0);
@@ -786,7 +1023,14 @@ export function createChamber(T, envMap = null) {
           }
         }
         face.add(plaqueGroup);
-        plaques.push({ canvas: plaqueCanvas, texture: plaqueTex, group: plaqueGroup, key: '' });
+        plaques.push({
+          canvas: plaqueCanvas,
+          bumpCanvas: plaqueBumpCanvas,
+          texture: plaqueTex,
+          bumpTexture: plaqueBumpTex,
+          group: plaqueGroup,
+          key: ''
+        });
       } else {
         addVent(0, -HATCH / 2 + 0.014, -Math.PI / 2, 0, 0);
       }
@@ -903,6 +1147,26 @@ export function createChamber(T, envMap = null) {
       const led = part(face, ledMat, 0, HATCH / 2 + surroundWidth - .08, HALF - .20, .85, .045, .03, false);
       statusBars.push(led);
 
+      if (includePlaques) {
+        const chalkCanvas = document.createElement('canvas');
+        chalkCanvas.width = 256;
+        chalkCanvas.height = 80;
+        const chalkTex = new T.CanvasTexture(chalkCanvas);
+        chalkTex.colorSpace = T.SRGBColorSpace;
+        const chalkMat = new T.MeshBasicMaterial({
+          map: chalkTex,
+          transparent: true,
+          depthWrite: false,
+          opacity: 0.92
+        });
+        const chalkMesh = new T.Mesh(new T.PlaneGeometry(1.65, 0.52), chalkMat);
+        chalkMesh.position.set(0, HATCH / 2 + surroundWidth * 0.45, HALF - 0.198);
+        chalkMesh.rotation.y = Math.PI;
+        chalkMesh.visible = false;
+        face.add(chalkMesh);
+        chalkMarks.push({ mesh: chalkMesh, canvas: chalkCanvas, texture: chalkTex, mark: null });
+      }
+
       // Hinged bulkhead hatch door assembly (pivots inward into the room along -X edge)
       const hingePivot = new T.Group();
       hingePivot.position.set(-HATCH / 2, 0, HALF - .02);
@@ -956,12 +1220,14 @@ export function createChamber(T, envMap = null) {
       doorControls.push({ hingePivot, wheelGroup, backWheelGroup });
     }
 
-    return { group, frost, groutLightMat, faces, hatches, statusBars, doorControls, plaques, traps };
+    return { group, frost, groutLightMat, faces, hatches, statusBars, doorControls, plaques, chalkMarks, traps };
   }
 
   const primary = buildRig(true, true);
   const adjacent = buildRig(false, false);
   adjacent.group.visible = false;
+  const primaryHatchOpen = [true, true, true, true, true, true];
+  let preShiftActive = false;
 
   // Outer 15.5 ft containment shell chasm + far outer wall (shown when opening boundary hatches)
   const shellVoid = new T.Group();
@@ -986,28 +1252,127 @@ export function createChamber(T, envMap = null) {
   voidGlow.position.set(0, 0, farShellZ + 0.6);
   shellVoid.add(voidGlow);
 
-  scene.add(primary.group, adjacent.group, shellVoid);
+  // Docked amber Bridge tunnel & glowing outer-shell exit portal (when opening a Bridge exit hatch)
+  const bridgeExit = new T.Group();
+  bridgeExit.visible = false;
+  const ghostFigure = createGhostFigure(T);
+  const bridgeMidZ = PITCH_HALF + ROOM_SIZE_FEET / 2;
+  const bridgeFrameMat = new T.MeshStandardMaterial({
+    color: '#c9883b',
+    emissive: '#945218',
+    emissiveIntensity: 0.55,
+    metalness: 0.72,
+    roughness: 0.36
+  });
+  part(bridgeExit, ribs, 0, -HALF - 0.12, bridgeMidZ, INTERIOR_SIZE_FEET, 0.24, ROOM_SIZE_FEET, false);
+  part(bridgeExit, ribs, 0, HALF + 0.12, bridgeMidZ, INTERIOR_SIZE_FEET, 0.24, ROOM_SIZE_FEET, false);
+  for (const s of [-1, 1]) {
+    part(bridgeExit, bridgeFrameMat, s * (HALF - 0.35), 0, bridgeMidZ, 0.7, INTERIOR_SIZE_FEET, ROOM_SIZE_FEET - 1.2, false);
+    part(bridgeExit, bronze, s * 2.1, 0, PITCH_HALF + 0.35, 0.35, 3.8, 0.45, false);
+    part(bridgeExit, bronze, 0, s * 2.1, PITCH_HALF + 0.35, 3.8, 0.35, 0.45, false);
+  }
+  const exitPortal = new T.Mesh(
+    new T.PlaneGeometry(6.8, 6.8),
+    new T.MeshBasicMaterial({ color: new T.Color().setRGB(3.0, 3.5, 3.0), side: T.DoubleSide })
+  );
+  exitPortal.position.set(0, 0, farShellZ - 0.4);
+  bridgeExit.add(exitPortal);
+
+  // Diegetic Door B thermal tells (heat shimmer & cryo frost condensation inside the 1.5 ft crawlspace)
+  const thermalTell = new T.Group();
+  thermalTell.visible = false;
+  let activeThermalKind = null;
+
+  const heatGroup = new T.Group();
+  const heatMatOuter = new T.MeshBasicMaterial({
+    color: '#ff8a36',
+    transparent: true,
+    opacity: 0.24,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const heatMatInner = new T.MeshBasicMaterial({
+    color: '#ffd285',
+    transparent: true,
+    opacity: 0.30,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const heatOuter = new T.Mesh(new T.PlaneGeometry(2.75, 2.75), heatMatOuter);
+  heatOuter.position.set(0, 0, HALF + 1.38);
+  const heatInner = new T.Mesh(new T.PlaneGeometry(2.1, 2.1), heatMatInner);
+  heatInner.position.set(0, 0, HALF + 1.43);
+  heatGroup.add(heatOuter, heatInner);
+
+  const frostGroup = new T.Group();
+  const frostMatVeil = new T.MeshBasicMaterial({
+    color: '#aee9ff',
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const frostMatRim = new T.MeshBasicMaterial({
+    color: '#dff6ff',
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const frostVeil = new T.Mesh(new T.PlaneGeometry(2.85, 2.85), frostMatVeil);
+  frostVeil.position.set(0, 0, HALF + 1.40);
+  const frostRim = new T.Mesh(new T.RingGeometry(1.12, 1.44, 4), frostMatRim);
+  frostRim.rotation.z = Math.PI / 4;
+  frostRim.position.set(0, 0, HALF + 1.44);
+  frostGroup.add(frostVeil, frostRim);
+  thermalTell.add(heatGroup, frostGroup);
+
+  scene.add(primary.group, adjacent.group, shellVoid, bridgeExit, thermalTell, ghostFigure.root);
+
+  const GROUT_BLEND = new T.Color('#f5ead8');
+  const HEMI_BLEND = new T.Color('#d8d2c8');
+  const AMBIENT_BLEND = new T.Color('#c8c2b8');
+  const EMERGENCY_TINT = new T.Color('#ff6e36');
+  const baseRoomColor = new T.Color('#dcebf7');
+  const lightingColorScratch = new T.Color();
+  const lightingModScratch = { panelIntensity: 1, lightScale: 1, emergencyBlend: 0 };
+  const UP_AXIS = new T.Vector3(0, 1, 0);
+  const FWD_AXIS = new T.Vector3(0, 0, 1);
+  const scratchNormal = new T.Vector3();
 
   const roomColorHex = room => {
     const [x, y, z] = room;
     return COLORS[(x + 2 * y + 4 * z) % COLORS.length];
   };
 
+  function syncWallPress(rig) {
+    const closure = rig.traps.getPressClosure ? rig.traps.getPressClosure() : 0;
+    const shift = closure * (HALF - 0.52);
+    rig.faces[2].position.x = shift;
+    rig.faces[3].position.x = -shift;
+  }
+
   function applyRoomState(rig, room, openStates, trapType) {
     const hex = roomColorHex(room);
     rig.frost.color.set(hex);
     rig.frost.emissive.set(hex);
-    rig.groutLightMat.color.set(hex).lerp(new T.Color('#f5ead8'), 0.25);
+    rig.groutLightMat.color.set(hex).lerp(GROUT_BLEND, 0.25);
     for (let i = 0; i < 6; i++) {
       const open = openStates[i];
+      if (rig === primary) primaryHatchOpen[i] = Boolean(open);
       rig.hatches[i].material = open ? bronze : sealed;
-      rig.statusBars[i].material.color.setRGB(...(open ? [0.65, 2.2, 1.95] : [2.1, 0.52, 0.34]));
+      if (rig !== primary || !preShiftActive) {
+        rig.statusBars[i].material.color.setRGB(...(open ? [0.65, 2.2, 1.95] : [2.1, 0.52, 0.34]));
+      }
       rig.doorControls[i].hingePivot.visible = true;
       rig.doorControls[i].hingePivot.rotation.y = 0;
       rig.doorControls[i].wheelGroup.rotation.z = 0;
       rig.doorControls[i].backWheelGroup.rotation.z = 0;
     }
     rig.traps.setType(trapType);
+    syncWallPress(rig);
     return hex;
   }
 
@@ -1016,16 +1381,88 @@ export function createChamber(T, envMap = null) {
     hatches: primary.hatches,
     setColor(room) {
       const hex = roomColorHex(room);
+      baseRoomColor.set(hex);
       primary.frost.color.set(hex);
       primary.frost.emissive.set(hex);
-      primary.groutLightMat.color.set(hex).lerp(new T.Color('#f5ead8'), 0.25);
-      hemi.color.set(hex).lerp(new T.Color('#d8d2c8'), 0.35);
+      primary.groutLightMat.color.set(hex).lerp(GROUT_BLEND, 0.25);
+      hemi.color.set(hex).lerp(HEMI_BLEND, 0.35);
       hemi.groundColor.set(hex).multiplyScalar(0.45);
-      ambient.color.set(hex).lerp(new T.Color('#c8c2b8'), 0.40);
+      ambient.color.set(hex).lerp(AMBIENT_BLEND, 0.40);
+    },
+    updateDynamicLighting({
+      timeSec = 0,
+      brownoutRemaining = 0,
+      preShiftIntensity = 0,
+      emergency = false,
+      reducedMotion = false
+    } = {}) {
+      computeChamberLightingModulation({
+        timeSec,
+        brownoutRemaining,
+        preShiftIntensity,
+        emergency,
+        reducedMotion
+      }, lightingModScratch);
+      primary.frost.emissiveIntensity = 0.62 * lightingModScratch.panelIntensity;
+      lightingColorScratch.copy(baseRoomColor).lerp(EMERGENCY_TINT, lightingModScratch.emergencyBlend);
+      primary.frost.emissive.copy(lightingColorScratch);
+      hemi.color.copy(lightingColorScratch).lerp(HEMI_BLEND, 0.35);
+      ambient.color.copy(lightingColorScratch).lerp(AMBIENT_BLEND, 0.40);
+      hemi.intensity = 0.90 * lightingModScratch.lightScale;
+      ambient.intensity = 0.42 * lightingModScratch.lightScale;
     },
     setHatch(index, open) {
+      primaryHatchOpen[index] = Boolean(open);
       primary.hatches[index].material = open ? bronze : sealed;
-      primary.statusBars[index].material.color.setRGB(...(open ? [0.65, 2.2, 1.95] : [2.1, 0.52, 0.34]));
+      if (!preShiftActive) {
+        primary.statusBars[index].material.color.setRGB(...(open ? [0.65, 2.2, 1.95] : [2.1, 0.52, 0.34]));
+      }
+    },
+    setHatchChalkMark(index, mark) {
+      const entry = primary.chalkMarks?.[index];
+      if (!entry) return;
+      const next = mark && mark !== 'CLEAR' ? mark : null;
+      if (!next) {
+        entry.mark = null;
+        entry.mesh.visible = false;
+        return;
+      }
+      if (entry.mark !== next) {
+        entry.mark = next;
+        drawChalkMarkCanvas(entry.canvas, next);
+        entry.texture.needsUpdate = true;
+      }
+      entry.mesh.visible = true;
+    },
+    setPreShiftTell(intensity = 0, timeSec = 0, reducedMotion = false) {
+      if (!(intensity > 0)) {
+        if (preShiftActive) {
+          preShiftActive = false;
+          primary.group.position.set(0, 0, 0);
+          for (let i = 0; i < 6; i++) {
+            primary.statusBars[i].material.color.setRGB(...(primaryHatchOpen[i] ? [0.65, 2.2, 1.95] : [2.1, 0.52, 0.34]));
+          }
+        }
+        return;
+      }
+      preShiftActive = true;
+      const k = Math.max(0, Math.min(1, intensity));
+      const pulse = reducedMotion
+        ? 0.78
+        : (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(timeSec * (5 + k * 12))));
+      for (let i = 0; i < 6; i++) {
+        primary.statusBars[i].material.color.setRGB(2.45 * pulse, 1.48 * pulse, 0.18 * pulse);
+      }
+      if (reducedMotion) {
+        primary.group.position.set(0, 0, 0);
+      } else {
+        const amp = 0.018 * k;
+        primary.group.position.set(
+          Math.sin(timeSec * 53) * amp,
+          Math.cos(timeSec * 47) * amp * 0.65,
+          Math.sin(timeSec * 61) * amp
+        );
+      }
     },
     setDoorPose(index, { wheelAngle = 0, openAngle = 0, visible = true } = {}) {
       const ctrl = primary.doorControls[index];
@@ -1044,6 +1481,8 @@ export function createChamber(T, envMap = null) {
       ctrl.hingePivot.rotation.y = openAngle;
     },
     resetAllDoors() {
+      thermalTell.visible = false;
+      activeThermalKind = null;
       for (const rig of [primary, adjacent]) {
         for (const ctrl of rig.doorControls) {
           ctrl.hingePivot.visible = true;
@@ -1055,6 +1494,10 @@ export function createChamber(T, envMap = null) {
     },
     setTrap(trapType) {
       primary.traps.setType(trapType);
+      syncWallPress(primary);
+    },
+    setTrapTarget(x, z, yaw) {
+      primary.traps.setTargetPose?.(x, z, yaw);
     },
     setThresholdPlaque(faceIndex, codes, visible = true) {
       const entry = primary.plaques[faceIndex];
@@ -1064,44 +1507,156 @@ export function createChamber(T, envMap = null) {
       const key = codes.join('/');
       if (entry.key === key) return;
       entry.key = key;
-      drawPlaqueCanvas(entry.canvas, codes);
+      drawPlaqueCanvas(entry.canvas, entry.bumpCanvas, codes);
       entry.texture.needsUpdate = true;
+      entry.bumpTexture.needsUpdate = true;
     },
     triggerTrap(now) {
       primary.traps.trigger(now);
     },
+    triggerAdjacentTrap(now) {
+      adjacent.traps.trigger(now);
+    },
+    showTrapAftermath(now = performance.now()) {
+      primary.traps.showAftermath?.(now);
+      syncWallPress(primary);
+    },
+    showAdjacentTrapAftermath(now = performance.now()) {
+      adjacent.traps.showAftermath?.(now);
+      syncWallPress(adjacent);
+    },
+    setThrownBootPose(x, y, z, rx, ry, rz, visible = true) {
+      thrownBoot.position.set(x, y, z);
+      thrownBoot.rotation.set(rx, ry, rz);
+      thrownBoot.visible = visible;
+    },
+    setThrownBootWarm(isWarm = false) {
+      const hex = isWarm ? 0xff7722 : 0x000000;
+      const intensity = isWarm ? 1.85 : 0;
+      for (const child of thrownBoot.children) {
+        if (child.material?.emissive) {
+          child.material.emissive.setHex(hex);
+          child.material.emissiveIntensity = intensity;
+        }
+      }
+    },
+    hideThrownBoot() {
+      thrownBoot.visible = false;
+    },
     showFallen(x, z, yaw) {
       fallenFigure.position.set(x, -HALF + 0.02, z);
       fallenFigure.rotation.y = yaw;
+      fallenFigure.userData.resetPose?.();
       fallenFigure.visible = true;
+    },
+    updateFallenPose(phase, elapsed, trapType, dtSec = null) {
+      fallenFigure.userData.setPose?.(
+        phase,
+        elapsed,
+        trapType,
+        dtSec,
+        fallenFigure.position.x,
+        fallenFigure.position.z,
+        fallenFigure.rotation.y
+      );
+    },
+    getFallenFocus(out) {
+      if (!fallenFigure.userData.getFocusLocal) return out;
+      fallenFigure.userData.getFocusLocal(out);
+      const lx = out.x;
+      const lz = out.z;
+      const yaw = fallenFigure.rotation.y;
+      const c = Math.cos(yaw);
+      const s = Math.sin(yaw);
+      out.x = fallenFigure.position.x + lx * c + lz * s;
+      out.y = fallenFigure.position.y + out.y;
+      out.z = fallenFigure.position.z - lx * s + lz * c;
+      return out;
     },
     hideFallen() {
       fallenFigure.visible = false;
     },
+    setGhostPose(pose) {
+      ghostFigure.setPose(pose);
+    },
+    hideGhost() {
+      ghostFigure.root.visible = false;
+    },
     stageAdjacent(nextRoom, offsetVec, openStates, trapType) {
       shellVoid.visible = false;
+      bridgeExit.visible = false;
       adjacent.group.position.copy(offsetVec);
       adjacent.group.visible = true;
       applyRoomState(adjacent, nextRoom, openStates, trapType);
     },
     stageShellVoid(faceIndex) {
       adjacent.group.visible = false;
+      bridgeExit.visible = false;
+      thermalTell.visible = false;
+      activeThermalKind = null;
       const axis = worldAxis(Math.floor(faceIndex / 2));
       const sign = faceIndex % 2 ? 1 : -1;
-      shellVoid.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), new T.Vector3().setComponent(axis, sign));
+      scratchNormal.set(0, 0, 0).setComponent(axis, sign);
+      if (scratchNormal.z < -0.5) shellVoid.quaternion.setFromAxisAngle(UP_AXIS, Math.PI);
+      else shellVoid.quaternion.setFromUnitVectors(FWD_AXIS, scratchNormal);
       shellVoid.visible = true;
+    },
+    stageBridgeExit(faceIndex) {
+      adjacent.group.visible = false;
+      shellVoid.visible = false;
+      thermalTell.visible = false;
+      activeThermalKind = null;
+      const axis = worldAxis(Math.floor(faceIndex / 2));
+      const sign = faceIndex % 2 ? 1 : -1;
+      scratchNormal.set(0, 0, 0).setComponent(axis, sign);
+      if (scratchNormal.z < -0.5) bridgeExit.quaternion.setFromAxisAngle(UP_AXIS, Math.PI);
+      else bridgeExit.quaternion.setFromUnitVectors(FWD_AXIS, scratchNormal);
+      bridgeExit.visible = true;
+    },
+    setCrawlspaceThermalTell(faceIndex, trapType) {
+      const kind = classifyThermalTell(trapType);
+      if (!kind || !Number.isInteger(faceIndex) || faceIndex < 0 || faceIndex > 5) {
+        thermalTell.visible = false;
+        activeThermalKind = null;
+        return;
+      }
+      const axis = worldAxis(Math.floor(faceIndex / 2));
+      const sign = faceIndex % 2 ? 1 : -1;
+      scratchNormal.set(0, 0, 0).setComponent(axis, sign);
+      if (scratchNormal.z < -0.5) thermalTell.quaternion.setFromAxisAngle(UP_AXIS, Math.PI);
+      else thermalTell.quaternion.setFromUnitVectors(FWD_AXIS, scratchNormal);
+      heatGroup.visible = kind === 'heat';
+      frostGroup.visible = kind === 'frost';
+      thermalTell.visible = true;
+      activeThermalKind = kind;
     },
     clearAdjacent() {
       adjacent.group.visible = false;
       shellVoid.visible = false;
+      bridgeExit.visible = false;
+      thermalTell.visible = false;
+      activeThermalKind = null;
     },
     update(time, { animateDust = true } = {}) {
       if (animateDust) {
         dust.rotation.y = time * 0.000018;
         dust.position.y = Math.sin(time * 0.0004) * 0.18;
+        if (thermalTell.visible && activeThermalKind === 'heat') {
+          const tSec = time * 0.001;
+          heatOuter.position.y = Math.sin(tSec * 7.2) * 0.055;
+          heatInner.position.y = Math.cos(tSec * 9.4) * 0.045;
+          heatMatOuter.opacity = 0.20 + 0.09 * Math.sin(tSec * 11.0);
+          heatMatInner.opacity = 0.26 + 0.10 * Math.cos(tSec * 13.5);
+        } else if (thermalTell.visible && activeThermalKind === 'frost') {
+          const tSec = time * 0.001;
+          frostMatVeil.opacity = 0.28 + 0.06 * Math.sin(tSec * 3.2);
+          frostMatRim.opacity = 0.24 + 0.05 * Math.cos(tSec * 2.5);
+        }
       }
       primary.traps.update(time);
       adjacent.traps.update(time);
+      syncWallPress(primary);
+      syncWallPress(adjacent);
     }
   };
 }

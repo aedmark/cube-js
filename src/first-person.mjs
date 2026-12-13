@@ -1,0 +1,2687 @@
+import { CYCLE_SHIFTS } from './bridge-cycle.mjs';
+import { getSharedLatticeMotion, queryChamberVeinState } from './lattice-motion.mjs';
+import {
+  ROOM_SIZE_FEET, exitBridgeCoordinate, formatFactorization,
+  neighbor, roomCenterFeet, roomCodes, roomHazard
+} from './lattice.mjs';
+import { TRAP_CUTSCENE_TIMING } from './traps.mjs';
+import {
+  ABORT_MS, CLIMB_SPEED_FEET_PER_SECOND, DOOR_CLOSE_MS, DOOR_OPEN_ANGLE,
+  DUCT_ENTRY_ALONG, ENTER_MS, FLOOR_EYE_Y, FLOOR_FALL_RADIUS,
+  HATCH_PASS_LATERAL_LIMIT, INTERIOR_HALF, OPEN_MS, PEEK_MAX_ALONG,
+  ROOM_HALF, THRESHOLD_EYE_Y, WALK_SPEED_FEET_PER_SECOND, WALL_CLEARANCE_FEET,
+  applyDeadzone, canPassHatchAperture, computeCeilingClimbPosition,
+  effectiveSpeedScale, hatchFacePosition, pickNearestWallRungAnchor,
+  resolveEyeTargetY, resolvePostureHold, resolvePostureTap,
+  stepPlayerFloorFall, stepVerticalClimb
+} from './first-person/movement.mjs';
+import {
+  BOOT_PICKUP_RADIUS, createBootInventory, createWarmProbeInventory, doesBootTriggerTrap,
+  doesTrapDestroyBoot, resolveFootstepBarefoot, stepBootPhysics
+} from './first-person/boot-probe.mjs';
+import {
+  SENSOR_LABELS, SHIFT_CYCLE_REAL_SECONDS, SHIFT_LURCH_DURATION_SEC,
+  SHIFT_WARNING_WINDOW_SECONDS, TRAP_NAMES, TRAP_TELL_INITIAL_DELAY_SEC,
+  TRAP_TELL_INTERVAL_SEC, computeDeathStagePosition, computeEscapeProgress,
+  computeFirstPersonTrapBeat, computeInertialLurchOffset, computeLiveShiftState,
+  computePreShiftTellIntensity, createTrapAftermathStore, evaluateHatchShearHazard,
+  isBridgeExitDocked, isInHatchCrawlspace, resolveOccupiedRoomShift, resolveRespawnRoom
+} from './first-person/survival.mjs';
+
+export * from './first-person/movement.mjs';
+export * from './first-person/boot-probe.mjs';
+export * from './first-person/survival.mjs';
+
+export function createFirstPersonController(T, {
+  canvas, eye, chamber, hatches, interior, pipeline, audio,
+  doors, doorwayOverlay, doorwayTitle, doorwayCodes, doorwayEnter,
+  thresholdWarning, shiftHud = null, shiftClock = null, shiftObjective = null, bootHud = null,
+  trapOverlay, trapTitle, trapDetail, trapReturn,
+  escapeOverlay, escapeDetail, escapeWhiteout = null, reducedMotion, finePointer,
+  getRoom, setRoom, isInRoom, isInBridge, isPresenting, isSurvivalMode = () => false,
+  isIronmanMode = () => false, isIronmanRandomSpawn = () => false, onIronmanReset = () => {},
+  onBootThrown = () => {}, onTrapSurvived = () => {}, onTrapTriggered = () => {}, onEscape = () => {},
+  onInteract, onRoomUpdated, draw
+}) {
+  const safeAnchor = new T.Vector3();
+  const movement = new T.Vector3();
+  const forward = new T.Vector3();
+  const appliedLeanVec = new T.Vector3();
+  const worldUp = new T.Vector3(0, 1, 0);
+  const scratchPosA = new T.Vector3();
+  const scratchPosB = new T.Vector3();
+  const scratchTarget = new T.Vector3();
+  // Camera.lookAt aims -Z toward the target; Object3D.lookAt aims +Z (180° reversed).
+  const scratchProbe = new T.Camera();
+  scratchProbe.rotation.order = 'YXZ';
+  const trapFx = { threshold: 0.80, bloom: 0.30, streak: 0.10, chromatic: 0.0022, vignette: 0.48 };
+  const bootInventory = createBootInventory();
+  const warmProbes = createWarmProbeInventory();
+  const boot = {
+    active: false,
+    slot: null,
+    warm: false,
+    probed: false,
+    inAdjacent: false,
+    probeMessage: '',
+    age: 0,
+    x: 0, y: 0, z: 0,
+    vx: 0, vy: 0, vz: 0,
+    rx: 0, ry: 0, rz: 0,
+    wx: 0, wy: 0, wz: 0
+  };
+  const bootDoorCtx = { dirX: 0, dirY: 0, dirZ: 0, doorAOpen: false, doorBOpen: false, isVoid: false };
+  const bootStepResult = { bounced: false, impactSpeed: 0, hitDoor: false, enteredAdjacent: false, expired: false, warm: false };
+  const floorFallResult = { y: 0, vy: 0, landed: false, voidLost: false };
+  const climbPosScratch = { x: 0, z: 0 };
+  const keys = new Set();
+  const supportsLock = typeof canvas.requestPointerLock === 'function';
+  const pointerLocked = () => document.pointerLockElement === canvas;
+
+  let lastSafeRoom = [...getRoom()];
+  let crossing = null;
+  let openDoor = null;
+  let doorClosing = null;
+  let deathCam = null;
+  let escapeCam = null;
+  let floorFall = null;
+  let trapArmed = false;
+  let walkDistance = 0;
+  let posture = 'stand';
+  let currentEyeY = FLOOR_EYE_Y;
+  let cKeyDown = false;
+  let cKeyDownAt = 0;
+  let cKeyHandled = false;
+  let targetLean = 0;
+  let currentLean = 0;
+  let pendingMouseX = 0;
+  let pendingMouseY = 0;
+  let touchMoveF = 0;
+  let touchMoveR = 0;
+  let prevPadButton0 = false;
+  let prevPadButton1 = false;
+  let lockRequest;
+  let lockBlocked = false;
+  let resumeLockOnFocus = false;
+  let windowBlurred = false;
+  const shiftStateScratch = {};
+  const latticeMotion = getSharedLatticeMotion();
+  const veinStateScratch = { nextCoord: [0, 0, 0], shiftDelta: [0, 0, 0] };
+  const adjVeinScratch = { nextCoord: [0, 0, 0], shiftDelta: [0, 0, 0] };
+  const shiftResolveScratch = { nextRoom: [0, 0, 0], shiftDelta: [0, 0, 0] };
+  const spatialPosScratch = { x: 0, y: 0, z: 0 };
+  const sweepDirScratch = { x: 0.85, y: 0, z: 0.52 };
+  const visibleAdjScratch = { room: null, offsetX: 0, offsetY: 0, offsetZ: 0 };
+  let preShiftTellIntensity = 0;
+  let brownoutRemaining = 0;
+  let lastAudioEnv = 'overview';
+  const shiftLurch = {
+    remaining: 0,
+    duration: SHIFT_LURCH_DURATION_SEC,
+    lurchX: 0,
+    lurchY: 0,
+    lurchZ: 0,
+    appliedX: 0,
+    appliedY: 0,
+    appliedZ: 0
+  };
+  const shiftLurchOut = { dx: 0, dy: 0, dz: 0, roll: 0, pitch: 0 };
+  const fpBeatScratch = {
+    pitch: 0, yaw: 0, roll: 0, offsetY: 0, shakeAmp: 0,
+    bloom: 0.18, streak: 0.04, chromatic: 0.0012, vignette: 0.44
+  };
+  const aftermathStore = createTrapAftermathStore();
+  let shiftRealElapsed = 0;
+  let footstepCounter = 0;
+  let lastShiftIndex = -1;
+  let shiftJoltRemaining = 0;
+  let lastShiftTickTime = -1;
+  let lastShiftHudKey = '';
+  let shiftHudTimer = 0;
+  let trapTellElapsed = 0;
+  let nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+
+  function clearShiftHudTimer() {
+    if (shiftHudTimer) {
+      clearTimeout(shiftHudTimer);
+      shiftHudTimer = 0;
+    }
+  }
+
+  function clearShiftLurch() {
+    eye.position.x -= shiftLurch.appliedX;
+    eye.position.y -= shiftLurch.appliedY;
+    eye.position.z -= shiftLurch.appliedZ;
+    shiftLurch.remaining = 0;
+    shiftLurch.lurchX = 0;
+    shiftLurch.lurchY = 0;
+    shiftLurch.lurchZ = 0;
+    shiftLurch.appliedX = 0;
+    shiftLurch.appliedY = 0;
+    shiftLurch.appliedZ = 0;
+  }
+
+  function syncAudioEnv(env) {
+    if (env === lastAudioEnv) return;
+    lastAudioEnv = env;
+    audio.setEnvironment(env);
+  }
+
+  function scheduleShiftHudTick() {
+    clearShiftHudTimer();
+    if (!reducedMotion.matches) return;
+    if (!shiftHud || !isInRoom() || isInBridge() || isPresenting() || deathCam) return;
+    shiftHudTimer = setTimeout(() => {
+      shiftHudTimer = 0;
+      if (!isInRoom() || isInBridge() || isPresenting() || deathCam) return;
+      draw();
+    }, 1000);
+  }
+
+  function formatSimClock(totalMinutes) {
+    const hours = Math.floor(totalMinutes / 60) % 24;
+    const mins = totalMinutes % 60;
+    return (hours < 10 ? '0' : '') + hours + ':' + (mins < 10 ? '0' : '') + mins;
+  }
+
+  function syncShiftHud(state) {
+    if (!shiftHud) return;
+    const veinState = queryChamberVeinState(latticeMotion, getRoom(), state.shiftIndex, veinStateScratch);
+    const hudKey = state.shiftIndex + ':' + state.secondsToNextShift + ':' + (state.docked ? '1' : '0')
+      + ':' + (state.warning ? '1' : '0') + ':' + veinState.veinId + ':' + (veinState.willShiftNext ? '1' : '0');
+    shiftHud.hidden = false;
+    if (hudKey === lastShiftHudKey) return;
+    lastShiftHudKey = hudKey;
+    shiftHud.dataset.warning = state.warning ? 'true' : 'false';
+    shiftHud.dataset.docked = state.docked ? 'true' : 'false';
+    shiftHud.dataset.vein = veinState.veinKind;
+    shiftHud.dataset.shifting = veinState.willShiftNext ? 'true' : 'false';
+    if (shiftClock) {
+      const veinLabel = veinState.willShiftNext
+        ? ' · VEIN #' + (veinState.veinId + 1) + ' SHIFTING'
+        : (veinState.inVein ? ' · VEIN #' + (veinState.veinId + 1) : '');
+      shiftClock.textContent = 'SHIFT ' + state.shiftIndex + '/' + CYCLE_SHIFTS
+        + ' · ' + formatSimClock(state.simMinutes)
+        + ' · NEXT ' + (state.secondsToNextShift < 10 ? '0' : '') + state.secondsToNextShift + 's'
+        + veinLabel;
+    }
+    if (shiftObjective) {
+      if (state.docked && state.dockedExit) {
+        const c = state.dockedExit.inner;
+        shiftObjective.textContent = 'BRIDGE DOCKED (' + state.dockedExit.id + ') AT (' + c[0] + ', ' + c[1] + ', ' + c[2] + ') — REACH & ESCAPE';
+      } else {
+        shiftObjective.textContent = 'NEXT DOCK ' + state.nextDockExit.id + ' IN ' + state.shiftsUntilDock
+          + (state.shiftsUntilDock === 1 ? ' SHIFT' : ' SHIFTS');
+      }
+    }
+  }
+
+  function updateThresholdBanner(hazard) {
+    if (isSurvivalMode() || !isInRoom() || !trapArmed || crossing || deathCam || !hazard.trapped) {
+      thresholdWarning.hidden = true;
+      return;
+    }
+    thresholdWarning.textContent = 'Threshold safe · ' + TRAP_NAMES[hazard.trapType] + ' armed ahead — walking in triggers trap';
+    thresholdWarning.hidden = false;
+  }
+
+  function getGuideText() {
+    if (!isInRoom()) {
+      return 'Drag to orbit. Right-drag or WASD/arrows to pan. Scroll to zoom. R to recenter.';
+    }
+    if (escapeCam) {
+      return 'Escaped into outer containment. Click Return to starting room to continue.';
+    }
+    if (floorFall?.finished) {
+      return 'Fell into the outer shell void. Press R or click Return to safe room to continue.';
+    }
+    if (deathCam) {
+      return 'Trap triggered. Press R or click Return to safe room to continue.';
+    }
+    if (crossing?.stage === 'inspect') {
+      return crossing.isVoid
+        ? 'Peeking into the 15.5 ft outer shell void. Drag, arrows, or A/D to look/lean. Press Q to close.'
+        : 'Inspect stamped threshold numbers. Drag, arrows, or A/D to peek/lean. Press E to enter or Q to close.';
+    }
+    if (crossing) {
+      return crossing.stage === 'abort'
+        ? 'Closing bulkhead hatch and stepping back…'
+        : 'Unlatching bulkhead hatch and traversing into adjacent chamber…';
+    }
+    if (pointerLocked()) {
+      return 'Mouse look. WASD walk. Shift run. C crouch/crawl. Q/V peek. F boot. G flare. M mark. E hatch. Esc releases mouse.';
+    }
+    if (supportsLock && finePointer.matches && !lockBlocked) {
+      return 'Click scene to lock mouse, or drag/arrows look. WASD walk, Shift run, C crouch/crawl, Q/V peek, F boot, G flare, M mark, E hatch.';
+    }
+    return 'Drag/arrows look. WASD walk. Shift run. C crouch/crawl. Q/V peek. F boot. G flare. M mark. Aim & E or click a hatch.';
+  }
+
+  function updateGuide() {
+    onRoomUpdated({ guideOnly: true });
+  }
+
+  function placeEye(entryDir = null) {
+    clearShiftLurch();
+    const room = getRoom();
+    const hazard = roomHazard(room);
+    if (entryDir) {
+      if (Math.abs(entryDir.y) >= 0.5) {
+        eye.position.set(0, FLOOR_EYE_Y, 2.1);
+      } else {
+        eye.position.copy(entryDir).multiplyScalar(-(INTERIOR_HALF - 3.4));
+        eye.position.y = FLOOR_EYE_Y;
+      }
+    } else if (hazard.trapped) {
+      eye.position.set(0, FLOOR_EYE_Y, INTERIOR_HALF - 1.75);
+    } else {
+      eye.position.set(0, FLOOR_EYE_Y, 2.1);
+      lastSafeRoom = [...room];
+    }
+    safeAnchor.copy(eye.position);
+    trapArmed = hazard.trapped;
+    posture = 'stand';
+    currentEyeY = FLOOR_EYE_Y;
+    targetLean = 0;
+    currentLean = 0;
+    appliedLeanVec.set(0, 0, 0);
+    trapTellElapsed = 0;
+    nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    syncAudioEnv('chamber');
+    updateThresholdBanner(hazard);
+    if (isInRoom()) {
+      const shiftState = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
+      if (lastShiftIndex < 0) lastShiftIndex = shiftState.rawShift;
+      syncShiftHud(shiftState);
+      scheduleShiftHudTick();
+    }
+    syncFloorBootMesh();
+    syncBootHud();
+  }
+
+  function bootBadgeText(status) {
+    if (status === 'carried') return 'OK';
+    if (status === 'thrown') return 'AIR';
+    if (status === 'floor') return 'FLOOR';
+    return 'LOST';
+  }
+
+  function syncBootHud() {
+    if (!bootHud) return;
+    if (!isInRoom() || isInBridge() || isPresenting() || deathCam || escapeCam) {
+      bootHud.hidden = true;
+      return;
+    }
+    const snap = bootInventory.snapshot();
+    bootHud.hidden = false;
+    bootHud.dataset.count = String(snap.carried);
+    bootHud.textContent = 'BOOTS ' + snap.carried + '/2 · L:' + bootBadgeText(snap.left) + ' R:' + bootBadgeText(snap.right)
+      + ' · FLARES ' + warmProbes.remaining() + '/' + warmProbes.max();
+  }
+
+  function syncFloorBootMesh() {
+    if (boot.active) return;
+    const resting = bootInventory.getFloorBootInRoom(getRoom());
+    if (resting) {
+      chamber.setThrownBootPose?.(resting.x, resting.y, resting.z, resting.rx, resting.ry, resting.rz, true);
+    } else {
+      chamber.hideThrownBoot?.();
+    }
+  }
+
+  function settleInFlightBoot(lostInVoid = false) {
+    if (!boot.slot) {
+      boot.active = false;
+      boot.warm = false;
+      chamber.setThrownBootWarm?.(false);
+      syncFloorBootMesh();
+      syncBootHud();
+      return;
+    }
+    const slot = boot.slot;
+    boot.slot = null;
+    boot.active = false;
+    if (lostInVoid) {
+      bootInventory.loseBoot(slot);
+      thresholdWarning.textContent = 'Boot lost in outer-shell void (' + bootInventory.carriedCount() + '/2 left)';
+      thresholdWarning.hidden = false;
+    } else if (boot.inAdjacent && openDoor && !openDoor.isVoid) {
+      const lx = boot.x - openDoor.offsetX;
+      const ly = Math.max(-INTERIOR_HALF + 0.25, boot.y - (openDoor.offsetY || 0));
+      const lz = boot.z - openDoor.offsetZ;
+      bootInventory.landOnFloor(slot, {
+        room: openDoor.nextRoom,
+        x: lx,
+        y: ly,
+        z: lz,
+        rx: boot.rx,
+        ry: boot.ry,
+        rz: boot.rz
+      });
+    } else {
+      bootInventory.landOnFloor(slot, {
+        room: getRoom(),
+        x: boot.x,
+        y: Math.max(-INTERIOR_HALF + 0.25, boot.y),
+        z: boot.z,
+        rx: boot.rx,
+        ry: boot.ry,
+        rz: boot.rz
+      });
+    }
+    syncFloorBootMesh();
+    syncBootHud();
+  }
+
+  function cancelRoomStates() {
+    clearShiftHudTimer();
+    clearShiftLurch();
+    preShiftTellIntensity = 0;
+    brownoutRemaining = 0;
+    chamber.setPreShiftTell?.(0, 0, false);
+    chamber.updateDynamicLighting?.({ reducedMotion: true });
+    pipeline.setExposureScale?.(1);
+    shiftJoltRemaining = 0;
+    lastShiftTickTime = -1;
+    lastShiftHudKey = '';
+    trapTellElapsed = 0;
+    nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    if (!isInRoom()) {
+      shiftRealElapsed = 0;
+      lastShiftIndex = -1;
+    }
+    if (shiftHud) shiftHud.hidden = true;
+    crossing = null;
+    openDoor = null;
+    doorClosing = null;
+    deathCam = null;
+    escapeCam = null;
+    floorFall = null;
+    trapArmed = false;
+    posture = 'stand';
+    currentEyeY = FLOOR_EYE_Y;
+    cKeyDown = false;
+    cKeyHandled = false;
+    targetLean = 0;
+    currentLean = 0;
+    appliedLeanVec.set(0, 0, 0);
+    pendingMouseX = 0;
+    pendingMouseY = 0;
+    touchMoveF = 0;
+    touchMoveR = 0;
+    eye.rotation.z = 0;
+    thresholdWarning.hidden = true;
+    doorwayOverlay.hidden = true;
+    trapOverlay.hidden = true;
+    escapeOverlay.hidden = true;
+    if (escapeWhiteout) {
+      escapeWhiteout.hidden = true;
+      escapeWhiteout.style.opacity = '0';
+    }
+    chamber.clearAdjacent();
+    chamber.resetAllDoors();
+    chamber.hideFallen();
+    boot.active = false;
+    boot.slot = null;
+    boot.warm = false;
+    chamber.setThrownBootWarm?.(false);
+    boot.probed = false;
+    boot.inAdjacent = false;
+    boot.probeMessage = '';
+    chamber.hideThrownBoot?.();
+    walkDistance = 0;
+    footstepCounter = 0;
+    syncBootHud();
+    syncAudioEnv(isInRoom() ? 'chamber' : 'overview');
+  }
+
+  function clearThrownBoot() {
+    if (boot.active && boot.slot) {
+      settleInFlightBoot(boot.y < -20 || boot.y > 20);
+    } else {
+      boot.active = false;
+      boot.slot = null;
+      syncFloorBootMesh();
+      syncBootHud();
+    }
+    boot.probed = false;
+    boot.inAdjacent = false;
+    boot.probeMessage = '';
+  }
+
+  function throwBoot() {
+    if (!isInRoom() || isPresenting() || crossing || deathCam || escapeCam || floorFall) return false;
+    if (boot.active && boot.slot) {
+      settleInFlightBoot(boot.y < -20 || boot.y > 20);
+    }
+    const slot = bootInventory.consumeThrow();
+    if (!slot) {
+      audio.click?.();
+      thresholdWarning.textContent = 'No boots left · retrieve a boot from the floor';
+      thresholdWarning.hidden = false;
+      syncBootHud();
+      draw();
+      return false;
+    }
+    const speed = 19.0;
+    const fx = -Math.sin(eye.rotation.y) * Math.cos(eye.rotation.x);
+    const fy = Math.sin(eye.rotation.x);
+    const fz = -Math.cos(eye.rotation.y) * Math.cos(eye.rotation.x);
+    const rx = Math.cos(eye.rotation.y);
+    const rz = -Math.sin(eye.rotation.y);
+
+    boot.active = true;
+    boot.slot = slot;
+    boot.warm = false;
+    boot.probed = false;
+    boot.inAdjacent = false;
+    boot.probeMessage = '';
+    boot.age = 0;
+    boot.x = eye.position.x + fx * 0.45 + rx * 0.24;
+    boot.y = eye.position.y - 0.25 + fy * 0.30;
+    boot.z = eye.position.z + fz * 0.45 + rz * 0.24;
+    boot.vx = fx * speed;
+    boot.vy = fy * speed + 3.2;
+    boot.vz = fz * speed;
+    boot.rx = 0.2;
+    boot.ry = eye.rotation.y;
+    boot.rz = 0.1;
+    boot.wx = -8.5;
+    boot.wy = 3.2;
+    boot.wz = 4.5;
+    chamber.setThrownBootWarm?.(false);
+    chamber.setThrownBootPose?.(boot.x, boot.y, boot.z, boot.rx, boot.ry, boot.rz, true);
+    audio.bootThrow?.();
+    onBootThrown();
+    syncBootHud();
+    draw();
+    return true;
+  }
+
+  function throwWarmProbe() {
+    if (!isInRoom() || isPresenting() || crossing || deathCam || escapeCam || floorFall) return false;
+    if (boot.active && boot.slot) {
+      settleInFlightBoot(boot.y < -20 || boot.y > 20);
+    }
+    if (!warmProbes.consume()) {
+      audio.click?.();
+      thresholdWarning.textContent = 'No warm probes left (0/' + warmProbes.max() + ')';
+      thresholdWarning.hidden = false;
+      syncBootHud();
+      draw();
+      return false;
+    }
+    const speed = 19.0;
+    const fx = -Math.sin(eye.rotation.y) * Math.cos(eye.rotation.x);
+    const fy = Math.sin(eye.rotation.x);
+    const fz = -Math.cos(eye.rotation.y) * Math.cos(eye.rotation.x);
+    const rx = Math.cos(eye.rotation.y);
+    const rz = -Math.sin(eye.rotation.y);
+
+    boot.active = true;
+    boot.slot = null;
+    boot.warm = true;
+    boot.probed = false;
+    boot.inAdjacent = false;
+    boot.probeMessage = '';
+    boot.age = 0;
+    boot.x = eye.position.x + fx * 0.45 + rx * 0.24;
+    boot.y = eye.position.y - 0.25 + fy * 0.30;
+    boot.z = eye.position.z + fz * 0.45 + rz * 0.24;
+    boot.vx = fx * speed;
+    boot.vy = fy * speed + 3.2;
+    boot.vz = fz * speed;
+    boot.rx = 0.2;
+    boot.ry = eye.rotation.y;
+    boot.rz = 0.1;
+    boot.wx = -8.5;
+    boot.wy = 3.2;
+    boot.wz = 4.5;
+    chamber.setThrownBootWarm?.(true);
+    chamber.setThrownBootPose?.(boot.x, boot.y, boot.z, boot.rx, boot.ry, boot.rz, true);
+    audio.bootThrow?.();
+    onBootThrown();
+    syncBootHud();
+    draw();
+    return true;
+  }
+
+  function commitCrossing() {
+    const c = crossing;
+    const prevRoom = getRoom();
+    crossing = null;
+    if (!roomHazard(prevRoom).trapped) lastSafeRoom = [...prevRoom];
+    else onTrapSurvived();
+    setRoom(c.nextRoom);
+    eye.position.sub(c.offset);
+    eye.rotation.setFromQuaternion(eye.quaternion, 'YXZ');
+    eye.rotation.z = 0;
+    posture = 'stand';
+    currentEyeY = eye.position.y;
+    targetLean = 0;
+    currentLean = 0;
+    appliedLeanVec.set(0, 0, 0);
+    chamber.clearAdjacent();
+    chamber.resetAllDoors();
+    const hazard = roomHazard(c.nextRoom);
+    safeAnchor.copy(eye.position);
+    trapArmed = hazard.trapped;
+    doorClosing = { hatchIndex: c.entryHatch, startTime: performance.now(), duration: DOOR_CLOSE_MS };
+    clearThrownBoot();
+    syncFloorBootMesh();
+    syncBootHud();
+    trapTellElapsed = 0;
+    nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    syncAudioEnv('chamber');
+    onRoomUpdated();
+    updateThresholdBanner(hazard);
+  }
+
+  function formatTrapReturnLabel() {
+    if (isIronmanMode()) {
+      return isIronmanRandomSpawn()
+        ? 'Ironman reset · random safe room'
+        : 'Ironman reset · return to (13, 19, 16)';
+    }
+    return lastSafeRoom && !roomHazard(lastSafeRoom).trapped
+      ? 'Return to safe room (' + lastSafeRoom.join(', ') + ')'
+      : 'Reset to threshold';
+  }
+
+  function triggerHatchShear(now, shearInfo) {
+    openDoor = null;
+    crossing = null;
+    floorFall = null;
+    trapArmed = false;
+    keys.clear();
+    thresholdWarning.hidden = true;
+    doorwayOverlay.hidden = true;
+    chamber.clearAdjacent();
+    chamber.resetAllDoors();
+    if (pointerLocked()) document.exitPointerLock();
+    onTrapTriggered();
+
+    trapTitle.textContent = 'Hatch shear bisection';
+    if (shearInfo?.reason === 'bridge-depart') {
+      trapDetail.textContent = 'Bridge departed while straddling the outer-shell hatch at shift 0.';
+    } else if (shearInfo?.reason === 'adjacent-shifted') {
+      trapDetail.textContent = 'Adjacent vein chamber sheared across the open crawlspace at shift 0.';
+    } else if (shearInfo?.reason === 'room-shifted') {
+      trapDetail.textContent = 'Occupied vein chamber sheared away across the open crawlspace at shift 0.';
+    } else {
+      trapDetail.textContent = 'Opposing vein chambers sheared across the open crawlspace at shift 0.';
+    }
+    trapReturn.textContent = formatTrapReturnLabel();
+
+    const instantOverlay = reducedMotion.matches;
+    const staged = computeDeathStagePosition(eye.position.x, eye.position.z);
+    if (!isIronmanMode() && hazard.trapped) {
+      aftermathStore.record(room, {
+        trapType: hazard.trapType,
+        x: staged.x,
+        z: staged.z,
+        yaw: eye.rotation.y,
+        fallen: true
+      });
+    }
+    chamber.setTrapTarget?.(staged.x, staged.z, eye.rotation.y);
+    trapOverlay.hidden = !instantOverlay;
+    chamber.hideFallen();
+    chamber.showFallen(staged.x, staged.z, eye.rotation.y);
+    chamber.updateFallenPose('fallen', instantOverlay ? 1.4 : 0.2, 'hatch-shear');
+    pipeline.triggerGlitch?.(0.95);
+    if (typeof audio.hatchShear === 'function') audio.hatchShear();
+    else audio.alarm();
+    deathCam = {
+      startTime: now - (instantOverlay ? 0 : TRAP_CUTSCENE_TIMING.TELEGRAPH_END * 1000),
+      trapType: 'hatch-shear',
+      originX: eye.position.x,
+      originY: eye.position.y,
+      originZ: eye.position.z,
+      stageX: staged.x,
+      stageZ: staged.z,
+      originYaw: eye.rotation.y,
+      originPitch: eye.rotation.x,
+      baseAngle: eye.rotation.y + Math.PI * 0.24,
+      reduced: instantOverlay,
+      cutGlitchFired: true,
+      crushGlitchFired: true,
+      overlayShown: instantOverlay
+    };
+    onRoomUpdated();
+  }
+
+  function triggerRoomTrap(now) {
+    const room = getRoom();
+    const hazard = roomHazard(room);
+    openDoor = null;
+    trapArmed = false;
+    keys.clear();
+    thresholdWarning.hidden = true;
+    if (pointerLocked()) document.exitPointerLock();
+    chamber.hideFallen();
+    chamber.triggerTrap(now);
+    onTrapTriggered();
+    const triggerAxis = hazard.axes.find(a => a.primePower);
+    const sensorText = hazard.sensorType ? ' · ' + (SENSOR_LABELS[hazard.sensorType] ?? hazard.sensorType) : '';
+    trapTitle.textContent = TRAP_NAMES[hazard.trapType] + ' triggered';
+    trapDetail.textContent = 'Room (' + room.join(', ') + ') · Code ' + triggerAxis.code
+      + ' (' + formatFactorization(triggerAxis) + ')' + sensorText;
+    trapReturn.textContent = formatTrapReturnLabel();
+    const instantOverlay = reducedMotion.matches;
+    const staged = computeDeathStagePosition(eye.position.x, eye.position.z);
+    if (!isIronmanMode() && hazard.trapped) {
+      aftermathStore.record(room, {
+        trapType: hazard.trapType,
+        x: staged.x,
+        z: staged.z,
+        yaw: eye.rotation.y,
+        fallen: true
+      });
+    }
+    chamber.setTrapTarget?.(staged.x, staged.z, eye.rotation.y);
+    trapOverlay.hidden = !instantOverlay;
+    if (instantOverlay) {
+      chamber.showFallen(staged.x, staged.z, eye.rotation.y);
+      chamber.updateFallenPose('fallen', 1.4, hazard.trapType);
+      pipeline.triggerGlitch(0.85);
+    } else {
+      pipeline.triggerGlitch(0.45);
+    }
+    if (typeof audio.trapSequence === 'function') {
+      spatialPosScratch.x = staged.x * 0.45;
+      spatialPosScratch.y = -1.2;
+      spatialPosScratch.z = staged.z * 0.45;
+      audio.trapSequence(hazard.trapType, spatialPosScratch);
+    } else audio.alarm();
+    deathCam = {
+      startTime: now,
+      trapType: hazard.trapType,
+      originX: eye.position.x,
+      originY: eye.position.y,
+      originZ: eye.position.z,
+      stageX: staged.x,
+      stageZ: staged.z,
+      originYaw: eye.rotation.y,
+      originPitch: eye.rotation.x,
+      baseAngle: eye.rotation.y + Math.PI * 0.24,
+      reduced: instantOverlay,
+      cutGlitchFired: instantOverlay,
+      crushGlitchFired: instantOverlay,
+      overlayShown: instantOverlay
+    };
+    onRoomUpdated();
+  }
+
+  function triggerActiveTrap(now = performance.now()) {
+    if (!isInRoom() || crossing || deathCam || escapeCam || floorFall) return false;
+    const hazard = roomHazard(getRoom());
+    if (!hazard.trapped) return false;
+    triggerRoomTrap(now);
+    draw();
+    return true;
+  }
+
+  function returnFromTrap() {
+    if (!deathCam && !floorFall?.finished) return;
+    const ironman = isIronmanMode();
+    const nextRoom = resolveRespawnRoom({
+      ironman,
+      randomize: isIronmanRandomSpawn(),
+      lastSafeRoom,
+      currentRoom: getRoom()
+    });
+    cancelRoomStates();
+    if (ironman) {
+      aftermathStore.clear();
+      lastSafeRoom = [...nextRoom];
+      setRoom(nextRoom);
+      onIronmanReset(nextRoom);
+    } else if (lastSafeRoom) {
+      setRoom(nextRoom);
+    }
+    placeEye();
+    syncRoomAftermath(nextRoom);
+    eye.rotation.set(0.08, 0, 0);
+    onRoomUpdated();
+    draw();
+  }
+
+  function syncRoomAftermath(room = getRoom()) {
+    if (!isInRoom() || crossing || deathCam || escapeCam || floorFall) return false;
+    const entry = aftermathStore.get(room);
+    if (!entry) {
+      chamber.hideFallen();
+      return false;
+    }
+    chamber.setTrapTarget?.(entry.x, entry.z, entry.yaw);
+    chamber.showTrapAftermath?.(performance.now());
+    if (entry.fallen) {
+      chamber.showFallen(entry.x, entry.z, entry.yaw);
+      chamber.updateFallenPose('fallen', 3.0, entry.trapType, 0.016);
+    } else {
+      chamber.hideFallen();
+    }
+    return true;
+  }
+
+  function formatBridgeTransitBanner(shiftState) {
+    if (shiftState.docked && shiftState.dockedExit) {
+      return 'Bridge docked at ' + shiftState.dockedExit.id + ' (' + shiftState.dockedExit.inner.join(', ') + ') — void ahead';
+    }
+    return 'Bridge in transit · next dock ' + shiftState.nextDockExit.id + ' in '
+      + shiftState.shiftsUntilDock + (shiftState.shiftsUntilDock === 1 ? ' shift' : ' shifts');
+  }
+
+  function startEscapeSequence(room, targetCoord, dirX, dirY, dirZ, hatchIndex) {
+    clearShiftHudTimer();
+    if (shiftHud) shiftHud.hidden = true;
+    keys.clear();
+    if (pointerLocked()) document.exitPointerLock();
+    openDoor = null;
+    crossing = null;
+    trapArmed = false;
+    thresholdWarning.hidden = true;
+    doorwayOverlay.hidden = true;
+    chamber.setDoorPose(hatchIndex, { wheelAngle: Math.PI * 2.5, openAngle: DOOR_OPEN_ANGLE, visible: true });
+    chamber.stageBridgeExit(hatchIndex);
+    audio.setEnvironment('void');
+    audio.dock();
+    audio.bridgeSweep?.(0.72);
+    escapeDetail.textContent = 'Exited Cube from inner dock (' + room.join(', ') + ') via Bridge (' + targetCoord.join(', ') + ') into outer containment.';
+    onEscape({ room: [...room], targetCoord: [...targetCoord] });
+
+    if (reducedMotion.matches) {
+      escapeCam = { reduced: true, overlayShown: true };
+      if (escapeWhiteout) {
+        escapeWhiteout.hidden = false;
+        escapeWhiteout.style.opacity = '0.92';
+      }
+      escapeOverlay.hidden = false;
+    } else {
+      escapeCam = {
+        startTime: performance.now(),
+        originX: eye.position.x,
+        originY: eye.position.y,
+        originZ: eye.position.z,
+        dirX,
+        dirY,
+        dirZ,
+        reduced: false,
+        overlayShown: false
+      };
+      if (escapeWhiteout) {
+        escapeWhiteout.hidden = false;
+        escapeWhiteout.style.opacity = '0';
+      }
+      escapeOverlay.hidden = true;
+    }
+    updateGuide();
+    draw();
+  }
+
+  function proceedCrossing() {
+    if (!crossing || crossing.stage !== 'inspect' || (crossing.isVoid && !crossing.isBridgeExit)) return;
+    const room = getRoom();
+    if (crossing.isBridgeExit) {
+      const shiftState = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
+      if (!isBridgeExitDocked(room, shiftState)) {
+        doorwayOverlay.hidden = true;
+        thresholdWarning.textContent = formatBridgeTransitBanner(shiftState);
+        thresholdWarning.hidden = false;
+        abortCrossing();
+        return;
+      }
+      const c = crossing;
+      startEscapeSequence(room, c.targetCoord, c.dir.x, c.dir.y, c.dir.z, c.hatchIndex);
+      return;
+    }
+    audio.hatch(true, hatchFacePosition(crossing.hatchIndex, INTERIOR_HALF, spatialPosScratch));
+    doorwayOverlay.hidden = true;
+    crossing.stage = 'enter';
+    crossing.startPos = eye.position.clone();
+    crossing.startQuat = eye.quaternion.clone();
+    crossing.startTime = performance.now();
+    crossing.duration = ENTER_MS;
+    updateGuide();
+    draw();
+  }
+
+  function abortCrossing() {
+    if (!crossing || (crossing.stage !== 'inspect' && crossing.stage !== 'open')) return;
+    audio.hatch(false, hatchFacePosition(crossing.hatchIndex, INTERIOR_HALF, spatialPosScratch));
+    doorwayOverlay.hidden = true;
+    crossing.stage = 'abort';
+    crossing.startPos = eye.position.clone();
+    crossing.startQuat = eye.quaternion.clone();
+    crossing.startTime = performance.now();
+    crossing.duration = ABORT_MS;
+    updateGuide();
+    draw();
+  }
+
+  function interactOpenDoor() {
+    if (!openDoor || crossing || deathCam || escapeCam || floorFall) return false;
+    const room = getRoom();
+    if (openDoor.isBridgeExit && (openDoor.doorAState === 'open' || openDoor.doorAT >= 0.35)) {
+      const shiftState = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
+      if (isBridgeExitDocked(room, shiftState)) {
+        startEscapeSequence(room, openDoor.targetCoord, openDoor.dirX, openDoor.dirY, openDoor.dirZ, openDoor.hatchIndex);
+        return true;
+      }
+      thresholdWarning.textContent = formatBridgeTransitBanner(shiftState);
+      thresholdWarning.hidden = false;
+    }
+    if (!openDoor.isVoid && openDoor.doorBState === 'closed' && (openDoor.doorAState === 'open' || openDoor.doorAState === 'opening')) {
+      openDoor.doorBState = 'opening';
+      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, ROOM_HALF + 0.5, spatialPosScratch));
+      draw();
+      return true;
+    }
+    if (openDoor.doorBState === 'opening') {
+      return true;
+    }
+    if (openDoor.doorBState === 'closing' && (openDoor.doorAState === 'open' || openDoor.doorAState === 'opening')) {
+      openDoor.doorBState = 'opening';
+      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, ROOM_HALF + 0.5, spatialPosScratch));
+      draw();
+      return true;
+    }
+    if (openDoor.doorAState === 'open' && (openDoor.isVoid || openDoor.doorBState === 'open')) {
+      openDoor.doorAState = 'closing';
+      if (openDoor.doorBState !== 'closed') openDoor.doorBState = 'closing';
+      audio.hatch(false, hatchFacePosition(openDoor.hatchIndex, INTERIOR_HALF, spatialPosScratch));
+      draw();
+      return true;
+    }
+    if (openDoor.doorAState === 'closing') {
+      openDoor.doorAState = 'opening';
+      if (openDoor.doorBState === 'closing') {
+        if (openDoor.doorBT > 0.05) {
+          openDoor.doorBState = 'opening';
+        } else {
+          openDoor.doorBState = 'closed';
+          openDoor.doorBT = 0;
+        }
+      }
+      audio.hatch(true, hatchFacePosition(openDoor.hatchIndex, INTERIOR_HALF, spatialPosScratch));
+      draw();
+      return true;
+    }
+    return false;
+  }
+
+  function interactWallHatch(index) {
+    if (crossing || deathCam || escapeCam || floorFall) return;
+    doorClosing = null;
+    if (reducedMotion.matches || isPresenting()) {
+      crossHatch(index);
+      return;
+    }
+    if (openDoor && openDoor.hatchIndex === index) {
+      interactOpenDoor();
+      return;
+    }
+    if (openDoor) {
+      openDoor = null;
+      chamber.clearAdjacent();
+      chamber.resetAllDoors();
+    }
+
+    const room = getRoom();
+    const next = neighbor(room, index);
+    const isVoid = !next;
+    const entryHatch = index ^ 1;
+    const targetCoord = next ?? room.map((v, i) => (i === Math.floor(index / 2) ? v + (index % 2 ? 1 : -1) : v));
+    const bridgeCoord = exitBridgeCoordinate(room);
+    const isBridgeExit = Boolean(isVoid && bridgeCoord && targetCoord.every((v, i) => v === bridgeCoord[i]));
+    const shiftState = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
+    const isDockedBridgeExit = Boolean(isBridgeExit && isBridgeExitDocked(room, shiftState));
+
+    const fromCenter = roomCenterFeet(room);
+    const toCenter = roomCenterFeet(targetCoord);
+    const offsetX = toCenter[0] - fromCenter[0];
+    const offsetY = toCenter[1] - fromCenter[1];
+    const offsetZ = toCenter[2] - fromCenter[2];
+    const isVertical = Math.abs(offsetY) > 0.5;
+    const len = Math.hypot(offsetX, offsetZ) || 1;
+    const dirX = isVertical ? 0 : offsetX / len;
+    const dirY = isVertical ? Math.sign(offsetY) : 0;
+    const dirZ = isVertical ? 0 : offsetZ / len;
+
+    const nextCodes = next
+      ? roomCodes(next)
+      : (isBridgeExit ? targetCoord.map(v => String(v).padStart(3, '0')) : ['---', '---', '---']);
+    const nextHazard = next ? roomHazard(next) : null;
+    const nextOpenStates = next ? [0, 1, 2, 3, 4, 5].map(i => neighbor(next, i) !== null) : null;
+
+    if (isVoid || isBridgeExit) syncAudioEnv('void');
+    audio.hatch(true, hatchFacePosition(index, INTERIOR_HALF, spatialPosScratch));
+    chamber.resetAllDoors();
+    chamber.setThresholdPlaque(index, nextCodes, !isVoid || isBridgeExit);
+    if (isDockedBridgeExit) {
+      chamber.stageBridgeExit(index);
+      thresholdWarning.textContent = 'Bridge docked (' + shiftState.dockedExit.id + ') · press E or walk through to escape';
+      thresholdWarning.hidden = false;
+    } else if (isVoid) {
+      chamber.stageShellVoid(index);
+      if (isBridgeExit) {
+        thresholdWarning.textContent = formatBridgeTransitBanner(shiftState);
+        thresholdWarning.hidden = false;
+      }
+    } else {
+      scratchPosA.set(offsetX, offsetY, offsetZ);
+      chamber.stageAdjacent(next, scratchPosA, nextOpenStates, nextHazard.trapType);
+      chamber.setCrawlspaceThermalTell?.(index, nextHazard?.trapType);
+      if (aftermathStore.has(next)) {
+        chamber.showAdjacentTrapAftermath?.(performance.now());
+      }
+    }
+
+    openDoor = {
+      hatchIndex: index,
+      entryHatch,
+      isVoid,
+      isBridgeExit,
+      isDockedBridgeExit,
+      isVertical,
+      targetCoord,
+      nextRoom: next,
+      nextCodes,
+      dirX,
+      dirY,
+      dirZ,
+      offsetX,
+      offsetY,
+      offsetZ,
+      climbing: false,
+      doorAState: 'opening',
+      doorAT: 0,
+      doorBState: 'closed',
+      doorBT: 0
+    };
+    draw();
+  }
+
+  function crossHatch(index) {
+    if (crossing || deathCam || escapeCam || floorFall) return;
+    if (openDoor) {
+      openDoor = null;
+      chamber.clearAdjacent();
+      chamber.resetAllDoors();
+      audio.setEnvironment(isInRoom() ? 'chamber' : 'overview');
+    }
+    const room = getRoom();
+    const next = neighbor(room, index);
+    const isVoid = !next;
+    const entryHatch = index ^ 1;
+    const targetCoord = next ?? room.map((v, i) => (i === Math.floor(index / 2) ? v + (index % 2 ? 1 : -1) : v));
+    const bridgeCoord = exitBridgeCoordinate(room);
+    const isBridgeExit = Boolean(isVoid && bridgeCoord && targetCoord.every((v, i) => v === bridgeCoord[i]));
+    const shiftState = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
+    const isDockedBridgeExit = Boolean(isBridgeExit && isBridgeExitDocked(room, shiftState));
+    const offset = new T.Vector3(...roomCenterFeet(targetCoord)).sub(new T.Vector3(...roomCenterFeet(room)));
+    const dir = offset.clone().normalize();
+    const nextCodes = next ? roomCodes(next) : (isBridgeExit ? targetCoord.map(v => String(v).padStart(3, '0')) : ['---', '---', '---']);
+    const nextHazard = next ? roomHazard(next) : null;
+    const nextOpenStates = next ? [0, 1, 2, 3, 4, 5].map(i => neighbor(next, i) !== null) : null;
+
+    if (reducedMotion.matches || isPresenting()) {
+      if (isBridgeExit && !isPresenting()) {
+        if (!isDockedBridgeExit) {
+          thresholdWarning.textContent = formatBridgeTransitBanner(shiftState);
+          thresholdWarning.hidden = false;
+          draw();
+          return;
+        }
+        startEscapeSequence(room, targetCoord, dir.x, dir.y, dir.z, index);
+        return;
+      }
+      if (isVoid) return;
+      if (!roomHazard(room).trapped) lastSafeRoom = [...room];
+      setRoom(next);
+      placeEye(dir);
+      if (Math.abs(dir.y) < 0.5) {
+        scratchProbe.position.copy(eye.position);
+        scratchTarget.copy(eye.position).add(dir);
+        scratchProbe.lookAt(scratchTarget);
+        eye.rotation.setFromQuaternion(scratchProbe.quaternion, 'YXZ');
+        eye.rotation.z = 0;
+      } else {
+        eye.rotation.set(0.08, 0, 0);
+      }
+      onRoomUpdated();
+      return;
+    }
+
+    keys.clear();
+    if (pointerLocked()) document.exitPointerLock();
+    if (isVoid || isBridgeExit) syncAudioEnv('void');
+    audio.hatch(true, hatchFacePosition(index, INTERIOR_HALF, spatialPosScratch));
+    chamber.resetAllDoors();
+    chamber.setThresholdPlaque(index, nextCodes, !isVoid || isBridgeExit);
+    if (isDockedBridgeExit) chamber.stageBridgeExit(index);
+    else if (isVoid) chamber.stageShellVoid(index);
+    else {
+      chamber.stageAdjacent(next, offset, nextOpenStates, nextHazard.trapType);
+      chamber.setCrawlspaceThermalTell?.(index, nextHazard?.trapType);
+      if (aftermathStore.has(next)) {
+        chamber.showAdjacentTrapAftermath?.(performance.now());
+      }
+    }
+
+    const horizontal = Math.abs(dir.y) < 0.5;
+    let faceQuat;
+    let inspectQuat;
+    if (horizontal) {
+      scratchProbe.position.set(0, 0, 0);
+      scratchProbe.lookAt(dir);
+      faceQuat = scratchProbe.quaternion.clone();
+      scratchPosA.copy(dir).multiplyScalar(INTERIOR_HALF - 1.35).setY(0.05);
+      scratchTarget.copy(dir).multiplyScalar(ROOM_HALF - 0.35).setY(-1.25);
+      scratchProbe.position.copy(scratchPosA);
+      scratchProbe.lookAt(scratchTarget);
+      inspectQuat = scratchProbe.quaternion.clone();
+    } else {
+      scratchProbe.position.set(0, FLOOR_EYE_Y, 1.8);
+      scratchProbe.lookAt(0, dir.y * INTERIOR_HALF, 0);
+      faceQuat = scratchProbe.quaternion.clone();
+      scratchProbe.position.set(0, dir.y > 0 ? -0.42 : FLOOR_EYE_Y - 0.35, 0.55);
+      scratchProbe.lookAt(0, dir.y * (ROOM_HALF - 0.14), -0.45);
+      inspectQuat = scratchProbe.quaternion.clone();
+    }
+
+    crossing = {
+      stage: 'open',
+      isVoid,
+      isBridgeExit,
+      targetCoord,
+      nextRoom: next,
+      nextCodes,
+      hatchIndex: index,
+      entryHatch,
+      dir,
+      offset,
+      originPos: eye.position.clone(),
+      startPos: eye.position.clone(),
+      startQuat: eye.quaternion.clone(),
+      faceQuat,
+      inspectQuat,
+      inspectEuler: new T.Euler().setFromQuaternion(inspectQuat, 'YXZ'),
+      peekYaw: 0,
+      peekPitch: 0,
+      peekLean: 0,
+      inspectBaseX: 0,
+      inspectBaseZ: 0,
+      wheelAngle: 0,
+      openAngle: 0,
+      startTime: performance.now(),
+      duration: OPEN_MS
+    };
+    onRoomUpdated();
+    draw();
+  }
+
+  function stepCrossing(time) {
+    const c = crossing;
+    if (!c || c.stage === 'inspect') return;
+    const t = Math.min(1, (time - c.startTime) / c.duration);
+    const horizontal = Math.abs(c.dir.y) < 0.5;
+
+    if (c.stage === 'open') {
+      if (horizontal) {
+        const prePos = scratchPosA.copy(c.dir).multiplyScalar(INTERIOR_HALF - 3.85).setY(-1.15);
+        const sillPos = scratchPosB.copy(c.dir).multiplyScalar(INTERIOR_HALF - 1.35).setY(0.05);
+        if (t < 0.34) {
+          const s = T.MathUtils.smoothstep(t, 0, 0.34);
+          eye.position.lerpVectors(c.startPos, prePos, s);
+          eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
+          c.wheelAngle = s * Math.PI * 2.5;
+          c.openAngle = 0;
+        } else if (t < 0.68) {
+          const s = T.MathUtils.smoothstep(t, 0.34, 0.68);
+          eye.position.copy(prePos);
+          eye.quaternion.copy(c.faceQuat);
+          c.wheelAngle = Math.PI * 2.5;
+          c.openAngle = s * DOOR_OPEN_ANGLE;
+        } else {
+          const s = T.MathUtils.smoothstep(t, 0.68, 1.0);
+          c.wheelAngle = Math.PI * 2.5;
+          c.openAngle = DOOR_OPEN_ANGLE;
+          eye.position.lerpVectors(prePos, sillPos, s);
+          eye.quaternion.slerpQuaternions(c.faceQuat, c.inspectQuat, s);
+        }
+      } else {
+        const goingUp = c.dir.y > 0;
+        const prePos = scratchPosA.set(0, FLOOR_EYE_Y, 1.8);
+        const centerPos = scratchPosB.set(0, goingUp ? -0.42 : FLOOR_EYE_Y - 0.35, 0.55);
+        if (t < 0.34) {
+          const s = T.MathUtils.smoothstep(t, 0, 0.34);
+          eye.position.lerpVectors(c.startPos, prePos, s);
+          eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
+          c.wheelAngle = s * Math.PI * 2.5;
+          c.openAngle = 0;
+        } else if (t < 0.68) {
+          const s = T.MathUtils.smoothstep(t, 0.34, 0.68);
+          eye.position.copy(prePos);
+          eye.quaternion.copy(c.faceQuat);
+          c.wheelAngle = Math.PI * 2.5;
+          c.openAngle = s * DOOR_OPEN_ANGLE;
+        } else {
+          const s = T.MathUtils.smoothstep(t, 0.68, 1.0);
+          c.wheelAngle = Math.PI * 2.5;
+          c.openAngle = DOOR_OPEN_ANGLE;
+          eye.position.lerpVectors(prePos, centerPos, s);
+          eye.quaternion.slerpQuaternions(c.faceQuat, c.inspectQuat, s);
+        }
+      }
+      chamber.setDoorPose(c.hatchIndex, { wheelAngle: c.wheelAngle, openAngle: c.openAngle, visible: true });
+      if (t >= 1) {
+        c.stage = 'inspect';
+        c.peekLean = 0;
+        c.inspectBaseX = eye.position.x;
+        c.inspectBaseZ = eye.position.z;
+        doorwayTitle.textContent = c.isBridgeExit
+          ? 'Bridge docked · outer shell exit'
+          : (c.isVoid
+            ? 'Outer edge ' + doors[c.hatchIndex].textContent + ' · 15.5 ft shell void'
+            : 'Hatch ' + doors[c.hatchIndex].textContent + ' · 1.5 ft crawlspace');
+        doorwayCodes.textContent = c.isBridgeExit
+          ? '(' + c.targetCoord.join(', ') + ') · ESCAPE PORTAL OPEN'
+          : (c.isVoid ? 'NO ADJACENT ROOM' : c.nextCodes.join('  ·  '));
+        doorwayEnter.textContent = c.isBridgeExit ? 'Step into Bridge & exit (E)' : 'Open Door B & enter (E)';
+        doorwayEnter.hidden = c.isVoid && !c.isBridgeExit;
+        doorwayOverlay.hidden = false;
+        updateGuide();
+      }
+      return;
+    }
+
+    if (c.stage === 'enter') {
+      if (t < 0.42) {
+        const s = T.MathUtils.smoothstep(t, 0, 0.42);
+        const doorBWheel = Math.min(1, s / 0.48) * Math.PI * 2.5;
+        const doorBOpen = T.MathUtils.smoothstep(s, 0.38, 1.0) * DOOR_OPEN_ANGLE;
+        chamber.setAdjacentDoorPose(c.entryHatch, { wheelAngle: doorBWheel, openAngle: doorBOpen });
+        eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
+        return;
+      }
+      chamber.setAdjacentDoorPose(c.entryHatch, { wheelAngle: Math.PI * 2.5, openAngle: DOOR_OPEN_ANGLE });
+
+      const moveT = (t - 0.42) / 0.58;
+      if (horizontal) {
+        const throughPos = scratchPosA.copy(c.dir).multiplyScalar(ROOM_SIZE_FEET - INTERIOR_HALF + 2.6).setY(-0.22);
+        const landPos = scratchPosB.copy(c.dir).multiplyScalar(ROOM_SIZE_FEET - INTERIOR_HALF + 3.4).setY(FLOOR_EYE_Y);
+        if (moveT < 0.72) {
+          const s = T.MathUtils.smoothstep(moveT, 0, 0.72);
+          eye.position.lerpVectors(c.startPos, throughPos, s);
+          eye.position.y += 0.14 * Math.sin(s * Math.PI * 2);
+          eye.quaternion.copy(c.faceQuat);
+        } else {
+          const s = T.MathUtils.smoothstep(moveT, 0.72, 1.0);
+          eye.position.lerpVectors(throughPos, landPos, s);
+          eye.quaternion.copy(c.faceQuat);
+        }
+      } else {
+        const goingUp = c.dir.y > 0;
+        const throughPos = scratchPosA.set(0, c.dir.y * ROOM_SIZE_FEET + (goingUp ? -1.1 : -0.5), 0);
+        const landPos = scratchPosB.set(0, c.dir.y * ROOM_SIZE_FEET + FLOOR_EYE_Y, 2.1);
+        scratchProbe.position.copy(landPos);
+        scratchProbe.lookAt(0, landPos.y + 0.2, -3);
+        const levelQuat = scratchProbe.quaternion;
+        if (moveT < 0.72) {
+          const s = T.MathUtils.smoothstep(moveT, 0, 0.72);
+          eye.position.lerpVectors(c.startPos, throughPos, s);
+          eye.quaternion.slerpQuaternions(c.faceQuat, levelQuat, Math.max(0, (s - 0.35) / 0.65));
+        } else {
+          const s = T.MathUtils.smoothstep(moveT, 0.72, 1.0);
+          eye.position.lerpVectors(throughPos, landPos, s);
+          eye.quaternion.copy(levelQuat);
+        }
+      }
+      if (t >= 1) commitCrossing();
+      return;
+    }
+
+    if (c.stage === 'abort') {
+      const prePos = horizontal
+        ? scratchPosA.copy(c.dir).multiplyScalar(INTERIOR_HALF - 3.85).setY(-1.15)
+        : scratchPosA.set(0, FLOOR_EYE_Y, 1.8);
+      if (t < 0.36) {
+        const s = T.MathUtils.smoothstep(t, 0, 0.36);
+        eye.position.lerpVectors(c.startPos, prePos, s);
+        eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
+        chamber.setDoorPose(c.hatchIndex, { wheelAngle: Math.PI * 2.5, openAngle: DOOR_OPEN_ANGLE, visible: true });
+      } else if (t < 0.74) {
+        const s = T.MathUtils.smoothstep(t, 0.36, 0.74);
+        eye.position.copy(prePos);
+        eye.quaternion.copy(c.faceQuat);
+        chamber.setDoorPose(c.hatchIndex, { wheelAngle: Math.PI * 2.5, openAngle: (1 - s) * DOOR_OPEN_ANGLE, visible: true });
+      } else {
+        const s = T.MathUtils.smoothstep(t, 0.74, 1.0);
+        const settlePos = scratchPosB.copy(c.originPos).setY(FLOOR_EYE_Y);
+        eye.position.lerpVectors(prePos, settlePos, s);
+        eye.quaternion.copy(c.faceQuat);
+        chamber.setDoorPose(c.hatchIndex, { wheelAngle: (1 - s) * Math.PI * 2.5, openAngle: 0, visible: true });
+      }
+      if (t >= 1) {
+        crossing = null;
+        chamber.clearAdjacent();
+        chamber.resetAllDoors();
+        eye.rotation.setFromQuaternion(eye.quaternion, 'YXZ');
+        eye.rotation.z = 0;
+        audio.setEnvironment(isInRoom() ? 'chamber' : 'overview');
+        onRoomUpdated();
+      }
+    }
+  }
+
+  function queueMouseDelta(dx, dy) {
+    pendingMouseX += dx;
+    pendingMouseY += dy;
+  }
+
+  function onPostureKeyDown(now = performance.now()) {
+    if (!cKeyDown) {
+      cKeyDown = true;
+      cKeyDownAt = now;
+      cKeyHandled = false;
+    }
+  }
+
+  function onClimbKeyDown() {
+    if (!isInRoom() || isPresenting() || crossing || deathCam || escapeCam || floorFall) return false;
+    if (!openDoor?.isVertical || openDoor.doorAState !== 'open' || openDoor.climbing) return false;
+    if (openDoor.dirY < 0 && Math.hypot(eye.position.x, eye.position.z) > 3.2) return false;
+    openDoor.climbAnchor = openDoor.dirY > 0 ? pickNearestWallRungAnchor(eye.position.x, eye.position.z) : null;
+    openDoor.climbing = true;
+    posture = 'stand';
+    audio.footstep?.('crawl', false, true);
+    draw();
+    return true;
+  }
+
+  function dismountClimb() {
+    if (!openDoor?.isVertical || !openDoor.climbing) return false;
+    if (openDoor.dirY < 0 && openDoor.doorBState !== 'open' && !openDoor.isVoid) {
+      eye.position.z = eye.position.z >= 0 ? FLOOR_FALL_RADIUS + 0.65 : -(FLOOR_FALL_RADIUS + 0.65);
+    }
+    openDoor.climbing = false;
+    audio.postureShift?.('stand');
+    draw();
+    return true;
+  }
+
+  function onPostureKeyUp() {
+    if (!cKeyDown) return;
+    if (!cKeyHandled) {
+      const nextPosture = resolvePostureTap(posture);
+      if (nextPosture !== posture) {
+        posture = nextPosture;
+        audio.postureShift?.(posture);
+      }
+    }
+    cKeyDown = false;
+    cKeyHandled = false;
+  }
+
+  function commitOpenDoorTransition() {
+    const od = openDoor;
+    const prevRoom = getRoom();
+    openDoor = null;
+    if (!roomHazard(prevRoom).trapped) lastSafeRoom = [...prevRoom];
+    else onTrapSurvived();
+    setRoom(od.nextRoom);
+    eye.position.x -= od.offsetX;
+    eye.position.y -= od.offsetY || 0;
+    eye.position.z -= od.offsetZ;
+    eye.rotation.z = 0;
+    targetLean = 0;
+    currentLean = 0;
+    appliedLeanVec.set(0, 0, 0);
+    chamber.clearAdjacent();
+    chamber.resetAllDoors();
+    const hazard = roomHazard(od.nextRoom);
+    if (od.isVertical) {
+      posture = 'stand';
+      currentEyeY = eye.position.y;
+      safeAnchor.set(0, FLOOR_EYE_Y, 0);
+    } else {
+      safeAnchor.copy(eye.position);
+    }
+    trapArmed = hazard.trapped;
+    doorClosing = { hatchIndex: od.entryHatch, startTime: performance.now(), duration: DOOR_CLOSE_MS };
+    clearThrownBoot();
+    syncFloorBootMesh();
+    syncBootHud();
+    trapTellElapsed = 0;
+    nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+    syncAudioEnv('chamber');
+    onRoomUpdated();
+    updateThresholdBanner(hazard);
+  }
+
+  function stepFrame(time, previousTime) {
+    if (cKeyDown && !cKeyHandled && time - cKeyDownAt > 300) {
+      const nextPosture = resolvePostureHold(posture);
+      if (nextPosture !== posture) {
+        posture = nextPosture;
+        audio.postureShift?.(posture);
+      }
+      cKeyHandled = true;
+    }
+
+    const activeRoom = isInRoom() && !isPresenting();
+    const dtMs = previousTime !== undefined ? Math.min(Math.max(1, time - previousTime), 45) : 16.67;
+    const dtSec = dtMs / 1000;
+
+    if (activeRoom && !deathCam && !escapeCam && !floorFall) {
+      audio.setListenerPose?.(eye.position.x, eye.position.y, eye.position.z, eye.rotation.y, eye.rotation.x);
+      if (brownoutRemaining > 0) brownoutRemaining = Math.max(0, brownoutRemaining - dtSec);
+      const shiftDt = lastShiftTickTime >= 0
+        ? Math.min(2.0, Math.max(0, (time - lastShiftTickTime) / 1000))
+        : dtSec;
+      lastShiftTickTime = time;
+      shiftRealElapsed += shiftDt;
+      const shiftState = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
+      if (lastShiftIndex < 0) {
+        lastShiftIndex = shiftState.rawShift;
+      } else if (shiftState.rawShift !== lastShiftIndex) {
+        const prevShiftIndex = lastShiftIndex % CYCLE_SHIFTS;
+        lastShiftIndex = shiftState.rawShift;
+        const inCrawlspace = isInHatchCrawlspace(eye.position, openDoor, crossing);
+        const adjRoom = openDoor?.nextRoom ?? crossing?.nextRoom ?? null;
+        const isBridgeDoor = Boolean(openDoor?.isBridgeExit || crossing?.isBridgeExit);
+        const wasDockedBridge = Boolean(openDoor?.isDockedBridgeExit || crossing?.isBridgeExit);
+        const isDockedBridgeNow = isBridgeDoor ? isBridgeExitDocked(getRoom(), shiftState) : false;
+        const shear = inCrawlspace
+          ? evaluateHatchShearHazard({
+            room: getRoom(),
+            nextRoom: adjRoom,
+            prevShiftIndex,
+            isBridgeExit: isBridgeDoor,
+            wasDockedBridgeExit: wasDockedBridge,
+            isDockedBridgeNow,
+            inCrawlspace,
+            motion: latticeMotion
+          })
+          : null;
+
+        if (shear?.sheared) {
+          triggerHatchShear(time, shear);
+        } else {
+          const move = resolveOccupiedRoomShift(getRoom(), prevShiftIndex, latticeMotion, shiftResolveScratch);
+          if (move.shifted) {
+            if (openDoor) {
+              openDoor = null;
+              chamber.clearAdjacent();
+              chamber.resetAllDoors();
+            }
+            if (crossing) {
+              crossing = null;
+              doorwayOverlay.hidden = true;
+              chamber.clearAdjacent();
+              chamber.resetAllDoors();
+            }
+            const nextRoom = [move.nextRoom[0], move.nextRoom[1], move.nextRoom[2]];
+            setRoom(nextRoom);
+            const nextHazard = roomHazard(nextRoom);
+            safeAnchor.copy(eye.position);
+            trapArmed = nextHazard.trapped;
+            if (!nextHazard.trapped) lastSafeRoom = [...nextRoom];
+            clearThrownBoot();
+            syncFloorBootMesh();
+            syncBootHud();
+            onRoomUpdated();
+            updateThresholdBanner(nextHazard);
+            if (!isSurvivalMode() && thresholdWarning && thresholdWarning.hidden) {
+              thresholdWarning.textContent = 'Vein #' + (move.veinId + 1) + ' shifted → (' + nextRoom.join(', ') + ')';
+              thresholdWarning.hidden = false;
+            }
+            if (!reducedMotion.matches) {
+              clearShiftLurch();
+              shiftLurch.remaining = SHIFT_LURCH_DURATION_SEC;
+              shiftLurch.duration = SHIFT_LURCH_DURATION_SEC;
+              shiftLurch.lurchX = move.lurchX;
+              shiftLurch.lurchY = move.lurchY;
+              shiftLurch.lurchZ = move.lurchZ;
+              shiftJoltRemaining = SHIFT_LURCH_DURATION_SEC;
+              brownoutRemaining = 1.2;
+              pipeline.triggerGlitch?.(0.58);
+            }
+            sweepDirScratch.x = move.lurchX || 0.72;
+            sweepDirScratch.y = move.lurchY || 0;
+            sweepDirScratch.z = move.lurchZ || 0.52;
+            audio.shiftRumble?.(shiftState.docked, true, sweepDirScratch);
+          } else {
+            shiftJoltRemaining = reducedMotion.matches ? 0 : 0.65;
+            if (!reducedMotion.matches) brownoutRemaining = 0.75;
+            const sign = (lastShiftIndex % 2 === 0) ? 1 : -1;
+            sweepDirScratch.x = 0.85 * sign;
+            sweepDirScratch.y = 0.12;
+            sweepDirScratch.z = -0.52 * sign;
+            audio.shiftRumble?.(shiftState.docked, false, sweepDirScratch);
+            if (!reducedMotion.matches) pipeline.triggerGlitch?.(shiftState.docked ? 0.55 : 0.35);
+            if (openDoor?.isBridgeExit) {
+              const dockedNow = isBridgeExitDocked(getRoom(), shiftState);
+              if (dockedNow !== openDoor.isDockedBridgeExit) {
+                openDoor.isDockedBridgeExit = dockedNow;
+                if (dockedNow) chamber.stageBridgeExit(openDoor.hatchIndex);
+                else chamber.stageShellVoid(openDoor.hatchIndex);
+              }
+            }
+          }
+        }
+      }
+      syncShiftHud(shiftState);
+      scheduleShiftHudTick();
+      const curVeinTell = queryChamberVeinState(latticeMotion, getRoom(), shiftState.shiftIndex, veinStateScratch);
+      const exactRemaining = Math.max(0, SHIFT_CYCLE_REAL_SECONDS - shiftState.secondsIntoShift);
+      preShiftTellIntensity = computePreShiftTellIntensity(exactRemaining, curVeinTell.willShiftNext, SHIFT_WARNING_WINDOW_SECONDS);
+      chamber.setPreShiftTell?.(preShiftTellIntensity, shiftRealElapsed, reducedMotion.matches);
+      chamber.updateDynamicLighting?.({
+        timeSec: shiftRealElapsed,
+        brownoutRemaining,
+        preShiftIntensity: preShiftTellIntensity,
+        emergency: preShiftTellIntensity > 0.55,
+        reducedMotion: reducedMotion.matches
+      });
+      pipeline.setExposureScale?.(
+        brownoutRemaining > 0 && !reducedMotion.matches
+          ? 0.82 + 0.18 * (1 - Math.min(1, brownoutRemaining / 1.2))
+          : 1
+      );
+
+      const tellTrapType = crossing
+        ? null
+        : (trapArmed
+          ? roomHazard(getRoom()).trapType
+          : (openDoor && !openDoor.isVoid && openDoor.doorAState === 'open'
+            ? (roomHazard(openDoor.nextRoom).trapped ? roomHazard(openDoor.nextRoom).trapType : null)
+            : null));
+      if (tellTrapType) {
+        trapTellElapsed += dtSec;
+        if (trapTellElapsed >= nextTrapTellAt) {
+          if (!trapArmed && openDoor) {
+            hatchFacePosition(openDoor.hatchIndex, ROOM_HALF + 2.2, spatialPosScratch);
+          } else {
+            spatialPosScratch.x = 0;
+            spatialPosScratch.y = -0.8;
+            spatialPosScratch.z = 0;
+          }
+          audio.trapTell?.(tellTrapType, spatialPosScratch);
+          nextTrapTellAt = trapTellElapsed + TRAP_TELL_INTERVAL_SEC;
+        }
+      } else {
+        trapTellElapsed = 0;
+        nextTrapTellAt = TRAP_TELL_INITIAL_DELAY_SEC;
+      }
+    } else {
+      clearShiftHudTimer();
+      preShiftTellIntensity = 0;
+      brownoutRemaining = 0;
+      chamber.setPreShiftTell?.(0, 0, false);
+      chamber.updateDynamicLighting?.({
+        timeSec: shiftRealElapsed,
+        brownoutRemaining: 0,
+        preShiftIntensity: 0,
+        emergency: Boolean(deathCam),
+        reducedMotion: true
+      });
+      pipeline.setExposureScale?.(1);
+      shiftJoltRemaining = 0;
+      lastShiftTickTime = -1;
+      lastShiftHudKey = '';
+      if (shiftHud) shiftHud.hidden = true;
+    }
+    const runHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const altHeld = keys.has('AltLeft') || keys.has('AltRight');
+    const leanKeyInput = (Number(keys.has('KeyV')) - Number(keys.has('KeyQ'))) * 0.75;
+
+    // Optional gamepad polling (zero allocations)
+    let padMoveF = 0;
+    let padMoveR = 0;
+    let padLean = 0;
+    let padActive = false;
+    if (activeRoom && !deathCam && !escapeCam && !floorFall && typeof navigator !== 'undefined' && navigator.getGamepads) {
+      const pads = navigator.getGamepads();
+      let gp = null;
+      if (pads) {
+        for (let i = 0; i < pads.length; i++) {
+          if (pads[i]) {
+            gp = pads[i];
+            break;
+          }
+        }
+      }
+      if (gp) {
+        padActive = true;
+        padMoveR = applyDeadzone(gp.axes[0] ?? 0);
+        padMoveF = -applyDeadzone(gp.axes[1] ?? 0);
+        const lookX = applyDeadzone(gp.axes[2] ?? 0);
+        const lookY = applyDeadzone(gp.axes[3] ?? 0);
+        if (lookX !== 0 || lookY !== 0) {
+          rotateEye(-lookX * 2.1 * dtSec, -lookY * 1.6 * dtSec);
+        }
+        const btn0 = Boolean(gp.buttons[0]?.pressed);
+        const btn1 = Boolean(gp.buttons[1]?.pressed);
+        if (btn0 && !prevPadButton0) {
+          if (crossing?.stage === 'inspect') proceedCrossing();
+          else if (!crossing && onInteract) onInteract();
+        }
+        if (btn1 && !prevPadButton1) {
+          if (crossing?.stage === 'inspect') abortCrossing();
+          else if (!crossing) {
+            const nextPosture = resolvePostureTap(posture);
+            if (nextPosture !== posture) {
+              posture = nextPosture;
+              audio.postureShift?.(posture);
+            }
+          }
+        }
+        prevPadButton0 = btn0;
+        prevPadButton1 = btn1;
+        const lb = Boolean(gp.buttons[4]?.pressed);
+        const rb = Boolean(gp.buttons[5]?.pressed);
+        if (lb !== rb) padLean = rb ? 0.75 : -0.75;
+      } else {
+        prevPadButton0 = false;
+        prevPadButton1 = false;
+      }
+    }
+
+    // Flush frame-buffered mouse deltas
+    if (pendingMouseX !== 0 || pendingMouseY !== 0) {
+      const dx = pendingMouseX;
+      const dy = pendingMouseY;
+      pendingMouseX = 0;
+      pendingMouseY = 0;
+      if (activeRoom && !deathCam && !escapeCam && !floorFall && (!crossing || crossing.stage === 'inspect')) {
+        if (!crossing && altHeld) {
+          targetLean = T.MathUtils.clamp(targetLean - dx * 1.4, -0.75, 0.75);
+          rotateEye(0, dy);
+        } else {
+          rotateEye(dx, dy);
+        }
+      }
+    }
+
+    if (activeRoom) {
+      if (crossing) {
+        stepCrossing(time);
+        if (crossing?.stage === 'inspect') {
+          const leanInput = (Number(keys.has('KeyD')) - Number(keys.has('KeyA'))) * 0.65 + leanKeyInput + padLean;
+          if (leanInput !== 0) {
+            crossing.peekLean = T.MathUtils.clamp(crossing.peekLean + leanInput * dtSec * 1.6, -0.85, 0.85);
+          } else {
+            crossing.peekLean *= Math.exp(-dtSec * 8);
+          }
+          const rightX = Math.cos(eye.rotation.y);
+          const rightZ = -Math.sin(eye.rotation.y);
+          eye.position.x = crossing.inspectBaseX + rightX * crossing.peekLean;
+          eye.position.z = crossing.inspectBaseZ + rightZ * crossing.peekLean;
+          eye.rotation.z = -crossing.peekLean * 0.12;
+        }
+      } else if (doorClosing) {
+        const s = Math.min(1, (time - doorClosing.startTime) / doorClosing.duration);
+        chamber.setDoorPose(doorClosing.hatchIndex, { openAngle: (1 - s) * DOOR_OPEN_ANGLE, wheelAngle: (1 - s) * Math.PI });
+        if (s >= 1) doorClosing = null;
+      } else if (deathCam) {
+        const elapsed = Math.max(0, (time - deathCam.startTime) / 1000);
+        const telEnd = TRAP_CUTSCENE_TIMING.TELEGRAPH_END;
+        const impEnd = TRAP_CUTSCENE_TIMING.IMPACT_END;
+        const bound = INTERIOR_HALF - 0.90;
+
+        if (deathCam.reduced) {
+          const radius = 4.6;
+          eye.position.set(
+            T.MathUtils.clamp(deathCam.stageX + Math.sin(deathCam.baseAngle) * radius, -bound, bound),
+            -INTERIOR_HALF + 3.1,
+            T.MathUtils.clamp(deathCam.stageZ + Math.cos(deathCam.baseAngle) * radius, -bound, bound)
+          );
+          scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + 0.60, deathCam.stageZ);
+          eye.lookAt(scratchTarget);
+          eye.rotation.z = 0;
+          trapFx.threshold = 0.80;
+          trapFx.bloom = 0.30;
+          trapFx.streak = 0.10;
+          trapFx.chromatic = 0.0022;
+          trapFx.vignette = 0.48;
+        } else if (deathCam.trapType === 'wall-press') {
+          const squishCutAt = telEnd + 2.25;
+          if (elapsed < squishCutAt) {
+            const centerX = T.MathUtils.smoothstep(elapsed / 1.6, 0, 1);
+            const centerZ = T.MathUtils.smoothstep(elapsed / telEnd, 0, 1);
+            const camX = T.MathUtils.lerp(deathCam.originX, 0, centerX);
+            const camZ = T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, deathCam.stageZ, centerZ), -bound, bound);
+            if (elapsed < telEnd) {
+              const s = T.MathUtils.smoothstep(elapsed / telEnd, 0, 1);
+              const shake = 0.025 * s;
+              eye.position.set(
+                camX + Math.sin(elapsed * 39) * shake,
+                deathCam.originY + Math.cos(elapsed * 31) * shake * 0.7,
+                camZ
+              );
+              eye.rotation.set(
+                T.MathUtils.lerp(deathCam.originPitch, 0.08, s),
+                deathCam.originYaw + Math.sin(s * Math.PI * 1.5) * 0.85,
+                Math.sin(elapsed * 28) * 0.04 * s
+              );
+              trapFx.threshold = 0.82;
+              trapFx.bloom = T.MathUtils.lerp(0.18, 0.36, s);
+              trapFx.streak = T.MathUtils.lerp(0.04, 0.12, s);
+              trapFx.chromatic = T.MathUtils.lerp(0.0012, 0.0032, s);
+              trapFx.vignette = T.MathUtils.lerp(0.44, 0.56, s);
+            } else {
+              const impElapsed = elapsed - telEnd;
+              const crushT = T.MathUtils.clamp(impElapsed / 1.75, 0, 1);
+              if (!deathCam.crushGlitchFired && impElapsed >= 1.72) {
+                deathCam.crushGlitchFired = true;
+                pipeline.triggerGlitch(0.95);
+              }
+              const shake = 0.03 + 0.095 * crushT;
+              eye.position.set(
+                camX + Math.sin(elapsed * 52) * shake * 0.35,
+                deathCam.originY - crushT * 0.90 + Math.cos(elapsed * 47) * shake * 0.5,
+                camZ + Math.sin(elapsed * 38) * shake * 0.3
+              );
+              eye.rotation.set(
+                0.04 - crushT * 0.25 + Math.sin(elapsed * 41) * 0.05,
+                deathCam.originYaw + Math.sin(impElapsed * 3.8) * 1.15 * (1 - crushT * 0.55),
+                Math.sin(elapsed * 34) * (0.06 + crushT * 0.14)
+              );
+              trapFx.threshold = 0.74;
+              trapFx.bloom = 0.26 + 0.35 * crushT;
+              trapFx.streak = 0.08 + 0.16 * crushT;
+              trapFx.chromatic = T.MathUtils.lerp(0.0025, 0.0085, crushT);
+              trapFx.vignette = T.MathUtils.lerp(0.56, 0.92, crushT);
+            }
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.88);
+              chamber.showFallen(0, deathCam.stageZ, deathCam.originYaw);
+            }
+            const aftElapsed = elapsed - squishCutAt;
+            const crane = T.MathUtils.smoothstep(aftElapsed / 1.45, 0, 1);
+            chamber.updateFallenPose('fallen', aftElapsed, 'wall-press', dtSec);
+            scratchTarget.set(0, -INTERIOR_HALF + T.MathUtils.lerp(0.70, 0.50, crane), deathCam.stageZ);
+            chamber.getFallenFocus?.(scratchTarget);
+            const camX = Math.sin(aftElapsed * 0.25) * 1.2 * crane;
+            const camZ = T.MathUtils.clamp(deathCam.stageZ + (deathCam.stageZ >= 0 ? -4.8 : 4.8), -bound, bound);
+            const camY = -INTERIOR_HALF + T.MathUtils.lerp(1.25, 3.25, crane);
+            eye.position.set(camX, camY, camZ);
+            eye.lookAt(scratchTarget);
+            eye.rotation.z = -0.08 * (1 - crane);
+
+            trapFx.threshold = 0.80;
+            trapFx.bloom = 0.28;
+            trapFx.streak = 0.09;
+            trapFx.chromatic = 0.0020;
+            trapFx.vignette = 0.48;
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.OVERLAY_AT + 1.1) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'chain-hooks') {
+          const volleyStart = TRAP_CUTSCENE_TIMING.HOOK_VOLLEY_START;
+          const cutAt = TRAP_CUTSCENE_TIMING.HOOK_CUT_AT;
+          const tearAt = TRAP_CUTSCENE_TIMING.HOOK_TEAR_AT;
+          const craneAt = tearAt + 1.8;
+
+          if (elapsed < cutAt) {
+            // Beat 1 & 2 (First person): step in, then watch all 10 chains fly at you one by one while fixed to the floor
+            const stepT = T.MathUtils.smoothstep(elapsed / 1.4, 0, 1);
+            const stepX = T.MathUtils.lerp(deathCam.originX, deathCam.stageX, stepT);
+            const stepZ = T.MathUtils.lerp(deathCam.originZ, deathCam.stageZ, stepT);
+            let flinchAmp = 0;
+            let whipYaw = 0;
+            let whipPitch = 0;
+            for (let i = 0; i < 10; i++) {
+              const landAt = volleyStart + i * 0.33 + 0.26;
+              if (elapsed >= landAt && elapsed < landAt + 0.24) {
+                const decay = 1 - (elapsed - landAt) / 0.24;
+                flinchAmp += decay * 0.065;
+                const side = (i & 1) ? 1 : -1;
+                whipYaw += side * decay * 0.11;
+                whipPitch -= decay * 0.08;
+              }
+            }
+            const progressNorm = elapsed / cutAt;
+            eye.position.set(
+              T.MathUtils.clamp(stepX + Math.sin(elapsed * 55) * flinchAmp * 0.45, -bound, bound),
+              deathCam.originY - flinchAmp * 0.32 + Math.cos(elapsed * 29) * 0.01 * stepT,
+              T.MathUtils.clamp(stepZ + Math.cos(elapsed * 49) * flinchAmp * 0.45, -bound, bound)
+            );
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, 0.14, stepT) + whipPitch,
+              deathCam.originYaw + Math.sin(elapsed * 1.45) * 0.26 * stepT + whipYaw,
+              Math.sin(elapsed * 37) * (0.02 + flinchAmp * 1.7)
+            );
+            trapFx.threshold = 0.80;
+            trapFx.bloom = 0.20 + 0.24 * progressNorm + flinchAmp * 0.85;
+            trapFx.streak = 0.06 + 0.12 * progressNorm + flinchAmp * 0.45;
+            trapFx.chromatic = 0.0014 + 0.0030 * progressNorm + flinchAmp * 0.038;
+            trapFx.vignette = 0.46 + 0.14 * progressNorm;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.88);
+              chamber.showFallen(deathCam.stageX, deathCam.stageZ, deathCam.originYaw);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < craneAt) {
+              // Beat 3 (Third person): chains pull taut on floor-fixed explorer, then violently tear apart at once
+              chamber.updateFallenPose('impact', thirdElapsed, 'chain-hooks', dtSec);
+              const isTear = elapsed >= tearAt;
+              if (isTear && !deathCam.crushGlitchFired) {
+                deathCam.crushGlitchFired = true;
+                pipeline.triggerGlitch(0.95);
+              }
+              const tearElapsed = isTear ? (elapsed - tearAt) : 0;
+              const pullT = T.MathUtils.smoothstep(thirdElapsed / (tearAt - cutAt), 0, 1);
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + 2.8, deathCam.stageZ);
+              chamber.getFallenFocus?.(scratchTarget);
+
+              const radius = isTear
+                ? T.MathUtils.lerp(4.7, 5.4, T.MathUtils.smoothstep(tearElapsed / 1.4, 0, 1))
+                : T.MathUtils.lerp(5.5, 4.7, pullT);
+              const angle = deathCam.baseAngle - 0.35 + thirdElapsed * 0.22;
+              const shake = isTear ? Math.exp(-tearElapsed * 2.8) * 0.20 : 0.015 * pullT;
+              const camY = -INTERIOR_HALF
+                + (isTear ? T.MathUtils.lerp(1.45, 2.20, T.MathUtils.smoothstep(tearElapsed / 1.8, 0, 1)) : T.MathUtils.lerp(1.15, 1.45, pullT))
+                + Math.sin(elapsed * 46) * shake;
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius + Math.cos(elapsed * 39) * shake, -bound, bound),
+                camY,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = -0.11 * (1 - pullT * 0.35) + Math.sin(elapsed * 34) * shake * 0.45;
+
+              const burstDecay = isTear ? Math.exp(-tearElapsed * 1.3) : 0.25 * pullT;
+              trapFx.threshold = T.MathUtils.lerp(0.78, 0.62, burstDecay);
+              trapFx.bloom = 0.26 + 0.40 * burstDecay;
+              trapFx.streak = 0.09 + 0.18 * burstDecay;
+              trapFx.chromatic = 0.0020 + 0.0042 * burstDecay;
+              trapFx.vignette = 0.48 + 0.16 * burstDecay;
+            } else {
+              // Beat 4: Smooth crane orbit aftermath over the scattered remains
+              const aftElapsed = elapsed - craneAt;
+              const crane = T.MathUtils.smoothstep(aftElapsed / 1.6, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'chain-hooks', dtSec);
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + 0.55, deathCam.stageZ);
+              chamber.getFallenFocus?.(scratchTarget);
+
+              const radius = T.MathUtils.lerp(5.4, 5.8, crane);
+              const angle = deathCam.baseAngle - 0.35 + thirdElapsed * 0.22;
+              const camY = -INTERIOR_HALF + T.MathUtils.lerp(2.20, 3.65, crane);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                camY,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = -0.06 * (1 - crane);
+
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.28;
+              trapFx.streak = 0.09;
+              trapFx.chromatic = 0.0020;
+              trapFx.vignette = 0.48;
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.HOOK_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (elapsed < telEnd) {
+          // Beat 1: Trap-specific first-person telegraph choreography before cutting to third-person impact
+          const s = T.MathUtils.smoothstep(elapsed / telEnd, 0, 1);
+          const beat = computeFirstPersonTrapBeat(
+            deathCam.trapType,
+            elapsed,
+            telEnd,
+            deathCam.originPitch,
+            deathCam.originYaw,
+            fpBeatScratch
+          );
+          const jitterX = Math.sin(elapsed * 41) * beat.shakeAmp;
+          const jitterY = Math.cos(elapsed * 33) * beat.shakeAmp * 0.75;
+          const stepX = T.MathUtils.lerp(deathCam.originX, deathCam.stageX, s);
+          const stepZ = T.MathUtils.lerp(deathCam.originZ, deathCam.stageZ, s);
+          const camY = T.MathUtils.clamp(deathCam.originY + beat.offsetY + jitterY, -INTERIOR_HALF + 0.45, INTERIOR_HALF - 0.45);
+          eye.position.set(
+            T.MathUtils.clamp(stepX + jitterX, -bound, bound),
+            camY,
+            T.MathUtils.clamp(stepZ - jitterX * 0.6, -bound, bound)
+          );
+          eye.rotation.set(
+            beat.pitch + jitterY * 0.5,
+            beat.yaw,
+            beat.roll
+          );
+          trapFx.threshold = 0.82;
+          trapFx.bloom = beat.bloom;
+          trapFx.streak = beat.streak;
+          trapFx.chromatic = beat.chromatic;
+          trapFx.vignette = beat.vignette;
+        } else {
+          if (!deathCam.cutGlitchFired) {
+            deathCam.cutGlitchFired = true;
+            pipeline.triggerGlitch(0.88);
+            chamber.showFallen(deathCam.stageX, deathCam.stageZ, deathCam.originYaw);
+          }
+
+          if (elapsed < impEnd) {
+            // Beat 2: Hard-cut dramatic low-angle wide shot tracking live ragdoll impact & collapse
+            const impElapsed = elapsed - telEnd;
+            const impNorm = T.MathUtils.smoothstep(impElapsed / (impEnd - telEnd), 0, 1);
+            chamber.updateFallenPose('impact', impElapsed, deathCam.trapType, dtSec);
+            scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + T.MathUtils.lerp(2.45, 0.78, impNorm), deathCam.stageZ);
+            chamber.getFallenFocus?.(scratchTarget);
+
+            const radius = T.MathUtils.lerp(5.5, 4.4, impNorm);
+            const angle = deathCam.baseAngle - 0.35 + impNorm * 0.25;
+            const shake = Math.exp(-impElapsed * 3.4) * 0.14;
+            const camY = -INTERIOR_HALF + T.MathUtils.lerp(0.95, 1.35, impNorm) + Math.sin(impElapsed * 44) * shake;
+            eye.position.set(
+              T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius + Math.cos(impElapsed * 39) * shake, -bound, bound),
+              camY,
+              T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+            );
+            eye.lookAt(scratchTarget);
+            eye.rotation.z = -0.14 * (1 - impNorm * 0.35) + Math.sin(impElapsed * 32) * shake * 0.4;
+
+            const burstDecay = Math.exp(-impElapsed * 1.4);
+            trapFx.threshold = T.MathUtils.lerp(0.78, 0.62, burstDecay);
+            trapFx.bloom = 0.26 + 0.38 * burstDecay;
+            trapFx.streak = 0.09 + 0.18 * burstDecay;
+            trapFx.chromatic = 0.0020 + 0.0038 * burstDecay;
+            trapFx.vignette = 0.48 + 0.16 * burstDecay;
+          } else {
+            // Beat 3: Smooth crane orbit aftermath + reveal UI card
+            const aftElapsed = elapsed - impEnd;
+            const crane = T.MathUtils.smoothstep(aftElapsed / 1.45, 0, 1);
+            chamber.updateFallenPose('fallen', aftElapsed, deathCam.trapType, dtSec);
+            scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + T.MathUtils.lerp(0.78, 0.50, crane), deathCam.stageZ);
+            chamber.getFallenFocus?.(scratchTarget);
+
+            const radius = T.MathUtils.lerp(4.4, 5.1, crane);
+            const angle = deathCam.baseAngle - 0.10 + aftElapsed * 0.26;
+            const camY = -INTERIOR_HALF + T.MathUtils.lerp(1.35, 3.45, crane);
+            eye.position.set(
+              T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+              camY,
+              T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+            );
+            eye.lookAt(scratchTarget);
+            eye.rotation.z = -0.09 * (1 - crane);
+
+            trapFx.threshold = 0.80;
+            trapFx.bloom = 0.28;
+            trapFx.streak = 0.09;
+            trapFx.chromatic = 0.0020;
+            trapFx.vignette = 0.48;
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        }
+      } else if (escapeCam) {
+        if (!escapeCam.reduced) {
+          const elapsed = Math.max(0, (time - escapeCam.startTime) / 1000);
+          const seq = computeEscapeProgress(elapsed);
+          const targetX = escapeCam.dirX * (ROOM_SIZE_FEET + 5.2);
+          const targetY = escapeCam.dirY !== 0 ? escapeCam.dirY * (ROOM_SIZE_FEET + 4.0) : THRESHOLD_EYE_Y;
+          const targetZ = escapeCam.dirZ * (ROOM_SIZE_FEET + 5.2);
+          eye.position.set(
+            T.MathUtils.lerp(escapeCam.originX, targetX, seq.moveT),
+            T.MathUtils.lerp(escapeCam.originY, targetY, seq.moveT),
+            T.MathUtils.lerp(escapeCam.originZ, targetZ, seq.moveT)
+          );
+          scratchTarget.set(
+            escapeCam.dirX * (ROOM_SIZE_FEET + 14),
+            escapeCam.dirY !== 0 ? escapeCam.dirY * (ROOM_SIZE_FEET + 14) : THRESHOLD_EYE_Y,
+            escapeCam.dirZ * (ROOM_SIZE_FEET + 14)
+          );
+          eye.lookAt(scratchTarget);
+          eye.rotation.z = 0;
+
+          trapFx.threshold = seq.threshold;
+          trapFx.bloom = seq.bloom;
+          trapFx.streak = 0.04 + 0.28 * seq.whiteout;
+          trapFx.chromatic = 0.001 + 0.003 * seq.whiteout;
+          trapFx.vignette = Math.max(0, 0.44 * (1 - seq.whiteout));
+          if (escapeWhiteout) {
+            escapeWhiteout.hidden = false;
+            escapeWhiteout.style.opacity = String(seq.whiteout);
+          }
+          if (seq.showOverlay && !escapeCam.overlayShown) {
+            escapeCam.overlayShown = true;
+            escapeOverlay.hidden = false;
+          }
+        }
+      } else if (floorFall) {
+        if (!floorFall.finished) {
+          const centerAlpha = Math.min(1, dtSec * 8);
+          eye.position.x = T.MathUtils.clamp(T.MathUtils.lerp(eye.position.x, 0, centerAlpha), -1.05, 1.05);
+          eye.position.z = T.MathUtils.clamp(T.MathUtils.lerp(eye.position.z, 0, centerAlpha), -1.05, 1.05);
+          stepPlayerFloorFall(currentEyeY, floorFall.vy, dtSec, floorFall.targetY, floorFall.isVoid, floorFallResult);
+          currentEyeY = floorFallResult.y;
+          floorFall.vy = floorFallResult.vy;
+          eye.position.y = currentEyeY;
+
+          if (floorFallResult.landed) {
+            floorFall = null;
+            commitOpenDoorTransition();
+            audio.footstep('stand', true, false, resolveFootstepBarefoot(bootInventory.carriedCount(), footstepCounter++));
+            audio.bootImpact?.(0.85, false);
+            currentEyeY = FLOOR_EYE_Y - 0.85;
+            eye.position.y = currentEyeY;
+            if (trapArmed) {
+              triggerRoomTrap(time);
+            }
+          } else if (floorFallResult.voidLost) {
+            floorFall.finished = true;
+            onTrapTriggered();
+            releaseLock({ clearResume: true });
+            audio.alarm();
+            pipeline.triggerGlitch(0.85);
+            trapTitle.textContent = 'Outer shell void fall';
+            trapDetail.textContent = 'Fell through bottom outer-shell hatch into the 15.5 ft containment void.';
+            trapReturn.textContent = formatTrapReturnLabel();
+            trapOverlay.hidden = false;
+            updateGuide();
+          }
+        }
+      } else if (openDoor) {
+        if (openDoor.doorAState === 'opening') {
+          openDoor.doorAT = Math.min(1, openDoor.doorAT + dtSec / 0.85);
+          const s = T.MathUtils.smoothstep(openDoor.doorAT, 0, 1);
+          const wheel = Math.min(1, openDoor.doorAT / 0.45) * Math.PI * 2.5;
+          chamber.setDoorPose(openDoor.hatchIndex, { wheelAngle: wheel, openAngle: s * DOOR_OPEN_ANGLE, visible: true });
+          if (openDoor.doorAT >= 1) openDoor.doorAState = 'open';
+        } else if (openDoor.doorAState === 'closing') {
+          openDoor.doorAT = Math.max(0, openDoor.doorAT - dtSec / 0.65);
+          const s = T.MathUtils.smoothstep(openDoor.doorAT, 0, 1);
+          chamber.setDoorPose(openDoor.hatchIndex, { wheelAngle: s * Math.PI * 2.5, openAngle: s * DOOR_OPEN_ANGLE, visible: true });
+          if (openDoor.doorBState !== 'closed') {
+            openDoor.doorBT = Math.max(0, openDoor.doorBT - dtSec / 0.55);
+            const sb = T.MathUtils.smoothstep(openDoor.doorBT, 0, 1);
+            chamber.setAdjacentDoorPose(openDoor.entryHatch, { wheelAngle: sb * Math.PI * 2.5, openAngle: sb * DOOR_OPEN_ANGLE });
+          }
+          if (openDoor.doorAT <= 0) {
+            openDoor = null;
+            chamber.clearAdjacent();
+            chamber.resetAllDoors();
+            audio.setEnvironment('chamber');
+            updateThresholdBanner(roomHazard(getRoom()));
+          }
+        }
+        if (openDoor && openDoor.doorBState === 'opening') {
+          openDoor.doorBT = Math.min(1, openDoor.doorBT + dtSec / 0.85);
+          const s = T.MathUtils.smoothstep(openDoor.doorBT, 0, 1);
+          const wheel = Math.min(1, openDoor.doorBT / 0.45) * Math.PI * 2.5;
+          chamber.setAdjacentDoorPose(openDoor.entryHatch, { wheelAngle: wheel, openAngle: s * DOOR_OPEN_ANGLE });
+          if (openDoor.doorBT >= 1) openDoor.doorBState = 'open';
+        } else if (openDoor && openDoor.doorBState === 'closing' && openDoor.doorAState !== 'closing') {
+          openDoor.doorBT = Math.max(0, openDoor.doorBT - dtSec / 0.55);
+          const sb = T.MathUtils.smoothstep(openDoor.doorBT, 0, 1);
+          chamber.setAdjacentDoorPose(openDoor.entryHatch, { wheelAngle: sb * Math.PI * 2.5, openAngle: sb * DOOR_OPEN_ANGLE });
+          if (openDoor.doorBT <= 0) openDoor.doorBState = 'closed';
+        }
+      }
+    }
+
+    const freeWalk = Boolean(activeRoom && !crossing && !deathCam && !escapeCam && !floorFall);
+    const keyForward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+    const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+    const forwardStep = keyForward !== 0 ? keyForward : (touchMoveF !== 0 ? touchMoveF : padMoveF);
+    const rightStep = keyRight !== 0 ? keyRight : (touchMoveR !== 0 ? touchMoveR : padMoveR);
+    const moving = Boolean(freeWalk && (forwardStep !== 0 || rightStep !== 0));
+
+    const isClimbing = Boolean(freeWalk && openDoor?.isVertical && openDoor.climbing);
+    let climbSwayRoll = 0;
+    if (freeWalk) {
+      // Remove previous lateral lean offset before walking & trap check
+      eye.position.sub(appliedLeanVec);
+      appliedLeanVec.set(0, 0, 0);
+
+      if (isClimbing) {
+        const centerAlpha = Math.min(1, dtSec * 8);
+        const keyClimb = T.MathUtils.clamp(Number(keys.has('KeyW')) + Number(keys.has('Space')) - Number(keys.has('KeyS')), -1, 1);
+        const climbInput = keyClimb !== 0 ? keyClimb : (touchMoveF !== 0 ? touchMoveF : padMoveF);
+        let climbTargetX = 0;
+        let climbTargetZ = 0;
+        if (openDoor.dirY > 0) {
+          if (!openDoor.climbAnchor) openDoor.climbAnchor = pickNearestWallRungAnchor(eye.position.x, eye.position.z);
+          computeCeilingClimbPosition(currentEyeY, openDoor.climbAnchor.x, openDoor.climbAnchor.z, climbPosScratch);
+          climbTargetX = climbPosScratch.x;
+          climbTargetZ = climbPosScratch.z;
+        }
+        const targetSwayX = climbTargetX + (climbInput !== 0 ? Math.sin(walkDistance * 2.8) * 0.05 : 0);
+        eye.position.x = T.MathUtils.lerp(eye.position.x, targetSwayX, centerAlpha);
+        eye.position.z = T.MathUtils.lerp(eye.position.z, climbTargetZ, centerAlpha);
+        if (climbInput !== 0) {
+          climbSwayRoll = Math.sin(walkDistance * 2.8) * 0.025;
+          const climbRes = stepVerticalClimb(
+            currentEyeY,
+            openDoor.dirY,
+            climbInput,
+            dtSec,
+            openDoor.doorBState === 'open',
+            openDoor.isVoid
+          );
+          currentEyeY = climbRes.y;
+          eye.position.y = currentEyeY;
+          walkDistance += Math.abs(climbInput) * CLIMB_SPEED_FEET_PER_SECOND * dtSec;
+          if (walkDistance >= 1.0) {
+            walkDistance -= 1.0;
+            audio.footstep('crawl', false, true);
+          }
+          if (climbRes.dismounted) {
+            if (openDoor.dirY < 0) {
+              eye.position.z = eye.position.z >= 0 ? FLOOR_FALL_RADIUS + 0.65 : -(FLOOR_FALL_RADIUS + 0.65);
+            }
+            openDoor.climbing = false;
+            audio.postureShift?.('stand');
+          } else if (climbRes.committed) {
+            commitOpenDoorTransition();
+          }
+        }
+      } else if (moving) {
+        const step = dtSec * WALK_SPEED_FEET_PER_SECOND * effectiveSpeedScale(posture, runHeld);
+        forward.set(-Math.sin(eye.rotation.y), 0, -Math.cos(eye.rotation.y));
+        movement.set(0, 0, 0);
+        movement.addScaledVector(forward, forwardStep);
+        movement.addScaledVector(forward.cross(worldUp), rightStep);
+        if (movement.lengthSq() > 1e-6) {
+          eye.position.addScaledVector(movement.normalize(), step);
+          const bounds = INTERIOR_HALF - WALL_CLEARANCE_FEET;
+          let handledAperture = false;
+          if (openDoor && !openDoor.isVertical) {
+            const along = eye.position.x * openDoor.dirX + eye.position.z * openDoor.dirZ;
+            const lateral = eye.position.x * openDoor.dirZ - eye.position.z * openDoor.dirX;
+            const doorAOpen = openDoor.doorAState === 'open';
+            const doorBOpen = openDoor.doorBState === 'open';
+            const canPass = canPassHatchAperture(posture, doorAOpen, doorBOpen, lateral);
+            const canHoistPeek = Boolean(
+              doorAOpen
+              && (posture === 'crouch' || posture === 'crawl')
+              && Math.abs(lateral) <= HATCH_PASS_LATERAL_LIMIT
+            );
+            if ((canPass && along > bounds) || (doorBOpen && along > bounds + 0.15)) {
+              const clampedAlong = T.MathUtils.clamp(along, -bounds, ROOM_HALF + 2.0);
+              const clampedLateral = T.MathUtils.clamp(lateral, -1.05, 1.05);
+              eye.position.x = openDoor.dirX * clampedAlong + openDoor.dirZ * clampedLateral;
+              eye.position.z = openDoor.dirZ * clampedAlong - openDoor.dirX * clampedLateral;
+              handledAperture = true;
+            } else if (canHoistPeek && along > bounds) {
+              const clampedAlong = T.MathUtils.clamp(along, -bounds, PEEK_MAX_ALONG);
+              const clampedLateral = T.MathUtils.clamp(lateral, -1.05, 1.05);
+              eye.position.x = openDoor.dirX * clampedAlong + openDoor.dirZ * clampedLateral;
+              eye.position.z = openDoor.dirZ * clampedAlong - openDoor.dirX * clampedLateral;
+              handledAperture = true;
+            }
+          }
+          if (!handledAperture) {
+            eye.position.x = T.MathUtils.clamp(eye.position.x, -bounds, bounds);
+            eye.position.z = T.MathUtils.clamp(eye.position.z, -bounds, bounds);
+          }
+          const stepInDuct = Boolean(openDoor && !openDoor.isVertical && (eye.position.x * openDoor.dirX + eye.position.z * openDoor.dirZ) > DUCT_ENTRY_ALONG);
+          const stride = (stepInDuct || posture === 'crawl') ? 0.85 : posture === 'crouch' ? 1.35 : runHeld ? 2.1 : 1.85;
+          walkDistance += step;
+          if (walkDistance >= stride) {
+            walkDistance -= stride;
+            audio.footstep(posture, runHeld, stepInDuct, resolveFootstepBarefoot(bootInventory.carriedCount(), footstepCounter++));
+          }
+        }
+        if (trapArmed && eye.position.distanceTo(safeAnchor) > 2.15) {
+          triggerRoomTrap(time);
+        }
+      } else {
+        walkDistance = 0;
+      }
+
+      if (!isClimbing && openDoor?.isVertical && openDoor.dirY < 0 && openDoor.doorAState === 'open'
+          && Math.abs(eye.position.x) <= FLOOR_FALL_RADIUS && Math.abs(eye.position.z) <= FLOOR_FALL_RADIUS) {
+        if (openDoor.isDockedBridgeExit) {
+          startEscapeSequence(
+            getRoom(),
+            openDoor.targetCoord,
+            openDoor.dirX,
+            openDoor.dirY,
+            openDoor.dirZ,
+            openDoor.hatchIndex
+          );
+        } else if (!openDoor.isVoid && openDoor.doorBState !== 'open') {
+          openDoor.climbing = true;
+          currentEyeY = Math.min(currentEyeY, FLOOR_EYE_Y - 1.5);
+          eye.position.y = currentEyeY;
+          audio.footstep('stand', true, true);
+        } else {
+          floorFall = {
+            vy: -1.5,
+            isVoid: openDoor.isVoid,
+            targetY: openDoor.isVoid ? -24 : (-ROOM_SIZE_FEET + FLOOR_EYE_Y),
+            finished: false
+          };
+          keys.clear();
+          thresholdWarning.hidden = true;
+        }
+      }
+
+      if (!deathCam && !escapeCam && !floorFall) {
+        let inDuct = false;
+        let openAlong = 0;
+        let openLateral = 0;
+        if (openDoor) {
+          if (openDoor.isVertical) {
+            const radialDist = Math.hypot(eye.position.x, eye.position.z);
+            inDuct = Boolean(openDoor.climbing && Math.abs(currentEyeY) > INTERIOR_HALF - 0.5);
+            if (openDoor.climbing || openDoor.dirY > 0 || radialDist < 2.6) {
+              if (boot.probeMessage) {
+                thresholdWarning.textContent = boot.probeMessage;
+              } else if (openDoor.isDockedBridgeExit) {
+                thresholdWarning.textContent = 'Bridge docked · press E or climb through to escape';
+              } else if (openDoor.isBridgeExit) {
+                thresholdWarning.textContent = 'Bridge in transit · void ahead (E to close)';
+              } else if (openDoor.isVoid) {
+                thresholdWarning.textContent = '15.5 ft outer shell void · NO ADJACENT ROOM (E to close)';
+              } else if (openDoor.climbing) {
+                if (openDoor.doorBState === 'closed') {
+                  thresholdWarning.textContent = 'Threshold plaque: ' + openDoor.nextCodes.join(' · ') + ' · E open Door B · W/Space up · S down · Q dismount';
+                } else if (openDoor.doorBState === 'opening') {
+                  thresholdWarning.textContent = 'Unlatching Door B…';
+                } else {
+                  thresholdWarning.textContent = 'Climb ' + (openDoor.dirY > 0 ? 'up' : 'down') + ' into (' + openDoor.nextRoom.join(', ') + ') · W/Space up · S down · Q dismount';
+                }
+              } else if (openDoor.doorBState === 'closed') {
+                thresholdWarning.textContent = openDoor.dirY > 0
+                  ? 'Ceiling hatch open · Space to climb wall rungs · E for Door B'
+                  : 'Floor hatch open · C crouch to inspect · Space lower into shaft · E for Door B';
+              } else if (openDoor.doorBState === 'opening') {
+                thresholdWarning.textContent = 'Unlatching Door B…';
+              } else {
+                thresholdWarning.textContent = openDoor.dirY > 0
+                  ? 'Door B open · Space to climb wall rungs into (' + openDoor.nextRoom.join(', ') + ')'
+                  : 'Door B open · Space to climb down or step in to drop into (' + openDoor.nextRoom.join(', ') + ')';
+              }
+              thresholdWarning.hidden = false;
+            } else {
+              updateThresholdBanner(roomHazard(getRoom()));
+            }
+          } else {
+            openAlong = eye.position.x * openDoor.dirX + eye.position.z * openDoor.dirZ;
+            openLateral = eye.position.x * openDoor.dirZ - eye.position.z * openDoor.dirX;
+            const bounds = INTERIOR_HALF - WALL_CLEARANCE_FEET;
+            if (posture === 'stand' && openAlong > bounds && openDoor.doorBState !== 'open') {
+              const clampedAlong = Math.max(bounds, openAlong - dtSec * 3.0);
+              eye.position.x += openDoor.dirX * (clampedAlong - openAlong);
+              eye.position.z += openDoor.dirZ * (clampedAlong - openAlong);
+              openAlong = clampedAlong;
+            }
+            if (openAlong >= ROOM_HALF + 1.85 && openDoor.doorBState === 'open' && !openDoor.isVoid) {
+              commitOpenDoorTransition();
+            } else if (openDoor.isDockedBridgeExit && openDoor.doorAState === 'open' && openAlong > DUCT_ENTRY_ALONG) {
+              startEscapeSequence(
+                getRoom(),
+                openDoor.targetCoord,
+                openDoor.dirX,
+                openDoor.dirY,
+                openDoor.dirZ,
+                openDoor.hatchIndex
+              );
+            } else {
+              inDuct = openAlong > DUCT_ENTRY_ALONG;
+              if (openAlong > INTERIOR_HALF - 3.6 && Math.abs(openLateral) < 1.9) {
+                const hoisted = resolveEyeTargetY(posture, openDoor.doorAState === 'open', openAlong, openLateral) === THRESHOLD_EYE_Y;
+                if (boot.probeMessage) {
+                  thresholdWarning.textContent = boot.probeMessage;
+                } else if (openDoor.isDockedBridgeExit) {
+                  thresholdWarning.textContent = 'Bridge docked · walk through or press E to escape';
+                } else if (openDoor.isBridgeExit) {
+                  thresholdWarning.textContent = 'Bridge in transit · outer shell void ahead (E to close)';
+                } else if (openDoor.isVoid) {
+                  thresholdWarning.textContent = '15.5 ft outer shell void · NO ADJACENT ROOM (E to close)';
+                } else if (openDoor.doorBState === 'closed') {
+                  thresholdWarning.textContent = hoisted
+                    ? 'Threshold plaque: ' + openDoor.nextCodes.join(' · ') + ' · press E to open Door B (C climb down)'
+                    : 'Door A open · press C to climb up to threshold, or press E to open Door B';
+                } else if (openDoor.doorBState === 'opening') {
+                  thresholdWarning.textContent = 'Unlatching Door B…';
+                } else if (posture === 'stand') {
+                  thresholdWarning.textContent = 'Door B open · press C to climb up into the 3.25 ft hatch';
+                } else {
+                  thresholdWarning.textContent = 'Crawl forward through the 1.5 ft crawlspace into (' + openDoor.nextRoom.join(', ') + ')';
+                }
+                thresholdWarning.hidden = false;
+              } else {
+                updateThresholdBanner(roomHazard(getRoom()));
+              }
+            }
+          }
+        }
+
+        if (shiftStateScratch.warning) {
+          const nearOpenDoor = Boolean(
+            openDoor && openDoor.doorAState === 'open'
+            && (inDuct || openDoor.climbing || openDoor.isVertical || (openAlong > INTERIOR_HALF - 3.6 && Math.abs(openLateral) < 1.9))
+          );
+          if (nearOpenDoor || crossing) {
+            const curVeinWarn = queryChamberVeinState(latticeMotion, getRoom(), shiftStateScratch.shiftIndex, veinStateScratch);
+            const adjRoomWarn = openDoor?.nextRoom ?? crossing?.nextRoom ?? null;
+            const adjVeinWarn = adjRoomWarn
+              ? queryChamberVeinState(latticeMotion, adjRoomWarn, shiftStateScratch.shiftIndex, adjVeinScratch)
+              : null;
+            const shearRisk = Boolean(
+              openDoor?.isDockedBridgeExit
+              || crossing?.isBridgeExit
+              || (curVeinWarn.shiftDelta[0] !== (adjVeinWarn?.shiftDelta[0] ?? 0))
+              || (curVeinWarn.shiftDelta[1] !== (adjVeinWarn?.shiftDelta[1] ?? 0))
+              || (curVeinWarn.shiftDelta[2] !== (adjVeinWarn?.shiftDelta[2] ?? 0))
+            );
+            if (shearRisk) {
+              thresholdWarning.textContent = 'SHIFT IN ' + shiftStateScratch.secondsToNextShift + 's · CLEAR CRAWLSPACE — HATCH SHEAR HAZARD';
+              thresholdWarning.hidden = false;
+            }
+          }
+        }
+
+        const nextEnv = (openDoor?.climbing || inDuct)
+          ? 'shaft'
+          : (openDoor?.isVoid && openDoor.doorAState === 'open' ? 'void' : 'chamber');
+        syncAudioEnv(nextEnv);
+
+        const targetY = (openDoor?.isVertical && openDoor.climbing)
+          ? currentEyeY
+          : resolveEyeTargetY(posture, openDoor?.doorAState === 'open', openAlong, openLateral);
+        const blend = Math.min(1, dtSec * 12);
+        currentEyeY = Math.abs(targetY - currentEyeY) < 0.004
+          ? targetY
+          : currentEyeY + (targetY - currentEyeY) * blend;
+        eye.position.y = currentEyeY;
+
+        if (!altHeld) {
+          targetLean = leanKeyInput !== 0 ? leanKeyInput : padLean;
+        }
+        currentLean = Math.abs(targetLean - currentLean) < 0.004
+          ? targetLean
+          : currentLean + (targetLean - currentLean) * blend;
+        eye.rotation.z = isClimbing ? climbSwayRoll : -currentLean * 0.14;
+        if (Math.abs(currentLean) > 0.001 && !inDuct && targetY !== THRESHOLD_EYE_Y) {
+          const rightX = Math.cos(eye.rotation.y);
+          const rightZ = -Math.sin(eye.rotation.y);
+          appliedLeanVec.set(rightX * currentLean, 0, rightZ * currentLean);
+          const leanBound = INTERIOR_HALF - 0.5;
+          const nextX = T.MathUtils.clamp(eye.position.x + appliedLeanVec.x, -leanBound, leanBound);
+          const nextZ = T.MathUtils.clamp(eye.position.z + appliedLeanVec.z, -leanBound, leanBound);
+          appliedLeanVec.x = nextX - eye.position.x;
+          appliedLeanVec.z = nextZ - eye.position.z;
+          eye.position.x = nextX;
+          eye.position.z = nextZ;
+        }
+      }
+    } else {
+      walkDistance = 0;
+    }
+
+    eye.position.x -= shiftLurch.appliedX;
+    eye.position.y -= shiftLurch.appliedY;
+    eye.position.z -= shiftLurch.appliedZ;
+    shiftLurch.appliedX = 0;
+    shiftLurch.appliedY = 0;
+    shiftLurch.appliedZ = 0;
+
+    if (shiftLurch.remaining > 0 && activeRoom && !deathCam && !escapeCam && !reducedMotion.matches) {
+      shiftLurch.remaining = Math.max(0, shiftLurch.remaining - dtSec);
+      shiftJoltRemaining = Math.max(0, shiftJoltRemaining - dtSec);
+      computeInertialLurchOffset(
+        shiftLurch.remaining,
+        shiftLurch.duration,
+        shiftLurch.lurchX,
+        shiftLurch.lurchY,
+        shiftLurch.lurchZ,
+        shiftLurchOut
+      );
+      if (!crossing) {
+        const lurchBound = INTERIOR_HALF - 0.5;
+        const clampedX = T.MathUtils.clamp(eye.position.x + shiftLurchOut.dx, -lurchBound, lurchBound);
+        const clampedY = T.MathUtils.clamp(eye.position.y + shiftLurchOut.dy, -INTERIOR_HALF + 0.8, INTERIOR_HALF - 0.6);
+        const clampedZ = T.MathUtils.clamp(eye.position.z + shiftLurchOut.dz, -lurchBound, lurchBound);
+        shiftLurch.appliedX = clampedX - eye.position.x;
+        shiftLurch.appliedY = clampedY - eye.position.y;
+        shiftLurch.appliedZ = clampedZ - eye.position.z;
+        eye.position.x = clampedX;
+        eye.position.y = clampedY;
+        eye.position.z = clampedZ;
+        eye.rotation.z += shiftLurchOut.roll;
+      }
+    } else if (shiftJoltRemaining > 0 && activeRoom && !deathCam && !escapeCam) {
+      shiftJoltRemaining = Math.max(0, shiftJoltRemaining - dtSec);
+      if (!crossing) {
+        const joltT = shiftJoltRemaining / 0.65;
+        eye.rotation.z += Math.sin(shiftRealElapsed * 44) * 0.022 * joltT * joltT;
+      }
+    }
+
+    if (activeRoom && boot.active && !crossing && !deathCam && !escapeCam && !floorFall) {
+      let ctx = null;
+      if (openDoor) {
+        bootDoorCtx.dirX = openDoor.dirX;
+        bootDoorCtx.dirY = openDoor.dirY;
+        bootDoorCtx.dirZ = openDoor.dirZ;
+        bootDoorCtx.doorAOpen = openDoor.doorAState === 'open';
+        bootDoorCtx.doorBOpen = openDoor.doorBState === 'open';
+        bootDoorCtx.isVoid = openDoor.isVoid;
+        ctx = bootDoorCtx;
+      }
+      stepBootPhysics(boot, dtSec, ctx, bootStepResult);
+      if (bootStepResult.bounced) {
+        spatialPosScratch.x = boot.x;
+        spatialPosScratch.y = boot.y;
+        spatialPosScratch.z = boot.z;
+        audio.bootImpact?.(Math.min(1, bootStepResult.impactSpeed / 14), bootStepResult.hitDoor, spatialPosScratch);
+      }
+      if (bootStepResult.hitDoor && openDoor && !boot.probed) {
+        boot.probeMessage = 'Boot clanged against closed Door B · press E to open Door B';
+      }
+      if (bootStepResult.enteredAdjacent && openDoor && !openDoor.isVoid) {
+        boot.inAdjacent = true;
+      }
+      if (boot.inAdjacent && openDoor && !openDoor.isVoid && !boot.probed) {
+        const adjHazard = roomHazard(openDoor.nextRoom);
+        bootStepResult.warm = boot.warm;
+        const probeLabel = boot.warm ? 'Warm probe' : 'Boot';
+        if (!adjHazard.trapped) {
+          boot.probed = true;
+          boot.probeMessage = isSurvivalMode()
+            ? probeLabel + ' landed — no trap triggered'
+            : probeLabel + ' landed safely in (' + openDoor.nextRoom.join(', ') + ') — no trap triggered';
+        } else if (doesBootTriggerTrap(adjHazard.sensorType, bootStepResult)) {
+          boot.probed = true;
+          onTrapSurvived();
+          chamber.triggerAdjacentTrap?.(time);
+          if (!isIronmanMode() && openDoor.nextRoom) {
+            aftermathStore.record(openDoor.nextRoom, {
+              trapType: adjHazard.trapType,
+              x: 0,
+              z: 0,
+              yaw: 0,
+              fallen: false
+            });
+          }
+          spatialPosScratch.x = openDoor.offsetX;
+          spatialPosScratch.y = openDoor.offsetY;
+          spatialPosScratch.z = openDoor.offsetZ;
+          audio.trapSequence?.(adjHazard.trapType, spatialPosScratch);
+          const destroyed = doesTrapDestroyBoot(adjHazard.trapType);
+          if (destroyed && boot.slot) {
+            bootInventory.loseBoot(boot.slot);
+            boot.slot = null;
+            boot.active = false;
+            chamber.hideThrownBoot?.();
+            syncBootHud();
+          } else if (destroyed && boot.warm) {
+            boot.active = false;
+            boot.warm = false;
+            chamber.setThrownBootWarm?.(false);
+            chamber.hideThrownBoot?.();
+          }
+          boot.probeMessage = probeLabel + ' triggered ' + TRAP_NAMES[adjHazard.trapType]
+            + ' (' + SENSOR_LABELS[adjHazard.sensorType] + ') in (' + openDoor.nextRoom.join(', ') + ')!'
+            + (destroyed ? (boot.warm ? ' — probe consumed!' : ' — boot destroyed!') : '');
+        } else if (adjHazard.sensorType === 'thermal' && (bootStepResult.bounced || boot.age > 1.2)) {
+          boot.probed = true;
+          boot.probeMessage = isSurvivalMode()
+            ? 'Boot landed — no trap triggered'
+            : 'Boot landed silently in (' + openDoor.nextRoom.join(', ') + ') — no trap triggered';
+        }
+        if (boot.probed) {
+          thresholdWarning.textContent = boot.probeMessage;
+          thresholdWarning.hidden = false;
+        }
+      } else if (trapArmed && !boot.probed && Math.hypot(boot.x - safeAnchor.x, boot.z - safeAnchor.z) > 2.5) {
+        const curHazard = roomHazard(getRoom());
+        bootStepResult.warm = boot.warm;
+        const probeLabel = boot.warm ? 'Warm probe' : 'Boot';
+        if (doesBootTriggerTrap(curHazard.sensorType, bootStepResult)) {
+          boot.probed = true;
+          trapArmed = false;
+          chamber.triggerTrap(time);
+          if (!isIronmanMode()) {
+            aftermathStore.record(getRoom(), {
+              trapType: curHazard.trapType,
+              x: boot.x,
+              z: boot.z,
+              yaw: 0,
+              fallen: false
+            });
+          }
+          spatialPosScratch.x = boot.x;
+          spatialPosScratch.y = boot.y;
+          spatialPosScratch.z = boot.z;
+          audio.trapSequence?.(curHazard.trapType, spatialPosScratch);
+          const destroyed = doesTrapDestroyBoot(curHazard.trapType);
+          if (destroyed && boot.slot) {
+            bootInventory.loseBoot(boot.slot);
+            boot.slot = null;
+            boot.active = false;
+            chamber.hideThrownBoot?.();
+            syncBootHud();
+          } else if (destroyed && boot.warm) {
+            boot.active = false;
+            boot.warm = false;
+            chamber.setThrownBootWarm?.(false);
+            chamber.hideThrownBoot?.();
+          }
+          thresholdWarning.textContent = probeLabel + ' triggered ' + TRAP_NAMES[curHazard.trapType]
+            + ' (' + SENSOR_LABELS[curHazard.sensorType] + ') ahead!'
+            + (destroyed ? (boot.warm ? ' — probe consumed!' : ' — boot destroyed!') : '');
+          thresholdWarning.hidden = false;
+        } else if (curHazard.sensorType === 'thermal' && bootStepResult.bounced) {
+          boot.probed = true;
+          thresholdWarning.textContent = isSurvivalMode()
+            ? 'Boot landed — no trap triggered'
+            : 'Boot landed silently — no trap triggered';
+          thresholdWarning.hidden = false;
+        }
+      }
+      const settledOnFloor = boot.age > 0.65
+        && Math.hypot(boot.vx, boot.vy, boot.vz) < 0.45
+        && (boot.y <= -INTERIOR_HALF + 0.55 || (boot.inAdjacent && openDoor?.isVertical));
+      if (bootStepResult.expired || settledOnFloor) {
+        const lostInVoid = boot.y < -20 || boot.y > 20;
+        settleInFlightBoot(lostInVoid);
+      } else {
+        chamber.setThrownBootPose?.(boot.x, boot.y, boot.z, boot.rx, boot.ry, boot.rz, true);
+      }
+    }
+
+    if (activeRoom && !crossing && !deathCam && !escapeCam && !floorFall) {
+      const pickupSlot = bootInventory.findPickupInRoom(getRoom(), eye.position.x, eye.position.z, BOOT_PICKUP_RADIUS);
+      if (pickupSlot) {
+        bootInventory.pickupBoot(pickupSlot);
+        syncFloorBootMesh();
+        syncBootHud();
+        audio.click?.();
+        if (thresholdWarning && thresholdWarning.hidden) {
+          thresholdWarning.textContent = 'Retrieved ' + pickupSlot + ' boot (' + bootInventory.carriedCount() + '/2)';
+          thresholdWarning.hidden = false;
+        }
+      }
+    }
+
+    const settleAlong = (openDoor && !openDoor.isVertical) ? (eye.position.x * openDoor.dirX + eye.position.z * openDoor.dirZ) : 0;
+    const settleLat = (openDoor && !openDoor.isVertical) ? (eye.position.x * openDoor.dirZ - eye.position.z * openDoor.dirX) : 0;
+    const steppingBack = Boolean(openDoor && !openDoor.isVertical && posture === 'stand' && settleAlong > INTERIOR_HALF - WALL_CLEARANCE_FEET && openDoor.doorBState !== 'open');
+    const settleTargetY = (openDoor?.isVertical && openDoor.climbing)
+      ? currentEyeY
+      : resolveEyeTargetY(posture, openDoor?.doorAState === 'open', settleAlong, settleLat);
+    const postureSettling = Math.abs(settleTargetY - currentEyeY) >= 0.004;
+    const leanSettling = Math.abs(targetLean - currentLean) >= 0.004
+      || (crossing?.stage === 'inspect' && Math.abs(crossing.peekLean) >= 0.004);
+    const doorAnimating = Boolean(
+      openDoor && (
+        openDoor.doorAState === 'opening'
+        || openDoor.doorAState === 'closing'
+        || openDoor.doorBState === 'opening'
+        || openDoor.doorBState === 'closing'
+      )
+    );
+    const needsNextFrame = Boolean(
+      moving || steppingBack || postureSettling || leanSettling || doorAnimating || boot.active || (cKeyDown && !cKeyHandled) || padActive
+      || Boolean(openDoor?.climbing) || (crossing && crossing.stage !== 'inspect') || doorClosing
+      || (deathCam && !deathCam.reduced) || (escapeCam && !escapeCam.reduced && !escapeCam.overlayShown)
+      || (floorFall && !floorFall.finished) || shiftJoltRemaining > 0 || shiftLurch.remaining > 0
+      || (preShiftTellIntensity > 0 && !reducedMotion.matches) || brownoutRemaining > 0
+    );
+    return { moving: moving || Boolean(openDoor?.climbing) || postureSettling || leanSettling || boot.active || Boolean(deathCam) || Boolean(escapeCam) || Boolean(floorFall), needsNextFrame };
+  }
+
+  function rotateEye(yaw, pitch) {
+    if (crossing?.stage === 'inspect') {
+      crossing.peekYaw = T.MathUtils.clamp(crossing.peekYaw + yaw, -0.52, 0.52);
+      crossing.peekPitch = T.MathUtils.clamp(crossing.peekPitch + pitch, -0.45, 0.45);
+      eye.rotation.set(
+        T.MathUtils.clamp(crossing.inspectEuler.x + crossing.peekPitch, -1.52, 1.52),
+        crossing.inspectEuler.y + crossing.peekYaw,
+        0
+      );
+      return;
+    }
+    eye.rotation.y += yaw;
+    eye.rotation.x = T.MathUtils.clamp(eye.rotation.x + pitch, -1.57, 1.57);
+  }
+
+  function lockError() {
+    if (!lockRequest) return;
+    lockBlocked = lockRequest === 'gesture';
+    lockRequest = undefined;
+    updateGuide();
+  }
+
+  function requestLookLock(source) {
+    if (isInBridge() || isPresenting() || crossing || deathCam || escapeCam || floorFall || !isInRoom() || !supportsLock || lockBlocked || windowBlurred || !document.hasFocus() || document.pointerLockElement) return false;
+    if (!lockRequest) {
+      lockRequest = source;
+      try {
+        canvas.requestPointerLock()?.catch(lockError);
+      } catch {
+        lockError();
+      }
+    }
+    return true;
+  }
+
+  function restoreLookLock() {
+    if (!resumeLockOnFocus || windowBlurred || lockRequest || pointerLocked()) return;
+    resumeLockOnFocus = false;
+    requestLookLock('focus');
+  }
+
+  function releaseLock({ clearResume = true } = {}) {
+    if (clearResume) resumeLockOnFocus = false;
+    if (pointerLocked()) document.exitPointerLock();
+  }
+
+  function pickHatch(ray) {
+    interior.updateMatrixWorld();
+    const hit = ray.intersectObjects(hatches, false)[0];
+    return hit ? hatches.indexOf(hit.object) : -1;
+  }
+
+  return {
+    keys,
+    pointerLocked,
+    placeEye,
+    cancelRoomStates,
+    returnFromTrap,
+    proceedCrossing,
+    abortCrossing,
+    crossHatch,
+    interactWallHatch,
+    interactOpenDoor,
+    hasOpenDoor: () => Boolean(openDoor),
+    getVisibleAdjacentRoom: () => {
+      if (openDoor && !openDoor.isVoid && openDoor.doorAState === 'open' && openDoor.nextRoom) {
+        visibleAdjScratch.room = openDoor.nextRoom;
+        visibleAdjScratch.offsetX = openDoor.offsetX;
+        visibleAdjScratch.offsetY = openDoor.offsetY || 0;
+        visibleAdjScratch.offsetZ = openDoor.offsetZ;
+        return visibleAdjScratch;
+      }
+      return null;
+    },
+    getOpenDoorHatchIndex: () => (openDoor ? openDoor.hatchIndex : -1),
+    showTransientNotice: (msg) => {
+      if (thresholdWarning) {
+        thresholdWarning.textContent = msg;
+        thresholdWarning.hidden = false;
+      }
+    },
+    throwBoot,
+    throwWarmProbe,
+    getWarmProbeCount: () => warmProbes.remaining(),
+    triggerActiveTrap,
+    syncRoomAftermath,
+    clearTrapAftermath: () => {
+      aftermathStore.clear();
+      chamber.hideFallen();
+    },
+    stepFrame,
+    rotateEye,
+    queueMouseDelta,
+    setTouchMove: (right = 0, forward = 0) => {
+      touchMoveR = Number.isFinite(right) ? T.MathUtils.clamp(right, -1, 1) : 0;
+      touchMoveF = Number.isFinite(forward) ? T.MathUtils.clamp(forward, -1, 1) : 0;
+      if (touchMoveR !== 0 || touchMoveF !== 0) draw();
+    },
+    onPostureKeyDown,
+    onPostureKeyUp,
+    onClimbKeyDown,
+    dismountClimb,
+    isClimbing: () => Boolean(openDoor?.isVertical && openDoor.climbing),
+    getPosture: () => posture,
+    lockError,
+    requestLookLock,
+    restoreLookLock,
+    releaseLock,
+    pickHatch,
+    getGuideText,
+    isBusy: () => Boolean(crossing || deathCam || escapeCam || floorFall),
+    isCrossing: () => Boolean(crossing),
+    getCrossingStage: () => crossing?.stage ?? null,
+    isDeathCam: () => Boolean(deathCam),
+    isEscaping: () => Boolean(escapeCam),
+    isVoidFallen: () => Boolean(floorFall?.finished),
+    resetBoots: () => {
+      boot.active = false;
+      boot.slot = null;
+      boot.warm = false;
+      chamber.setThrownBootWarm?.(false);
+      bootInventory.reset();
+      warmProbes.reset();
+      syncFloorBootMesh();
+      syncBootHud();
+    },
+    getBootInventory: () => bootInventory.snapshot(),
+    getChamberVeinState: () => {
+      const st = computeLiveShiftState(shiftRealElapsed, SHIFT_CYCLE_REAL_SECONDS, shiftStateScratch);
+      return queryChamberVeinState(latticeMotion, getRoom(), st.shiftIndex, veinStateScratch);
+    },
+    refreshThresholdBanner: () => updateThresholdBanner(roomHazard(getRoom())),
+    getTrapFx: () => trapFx,
+    setLockBlocked: (val) => { lockBlocked = Boolean(val); },
+    setResumeLockOnFocus: (val) => { resumeLockOnFocus = Boolean(val); },
+    setWindowBlurred: (val) => { windowBlurred = Boolean(val); },
+    isWindowBlurred: () => windowBlurred,
+    clearLockRequest: () => { lockRequest = undefined; }
+  };
+}

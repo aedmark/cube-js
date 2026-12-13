@@ -4,7 +4,7 @@ import { ROOM_SIZE_FEET, SHELL_INTERIOR_FEET, SIDE } from './lattice.mjs';
 const AXIS_LENGTH = SHELL_INTERIOR_FEET / ROOM_SIZE_FEET;
 const EMPTY = -1;
 
-function slotIndex([x, y, z]) {
+export function slotIndex([x, y, z]) {
   return (x * AXIS_LENGTH + y) * AXIS_LENGTH + z;
 }
 
@@ -20,11 +20,15 @@ export function createLatticeMotion() {
   const schedule = Array.from({length:CYCLE_SHIFTS + 1}, () => []);
   const add = (shift, from, to) => schedule[shift].push({from:slotIndex(from), to:slotIndex(to)});
   const occupancy = new Int32Array(AXIS_LENGTH ** 3).fill(EMPTY);
+  const slotToVein = new Int16Array(AXIS_LENGTH ** 3).fill(EMPTY);
+  const veins = [];
   const initial = [];
   const exitVeinRoomIds = [];
 
   function addLoop(loop, phase, offsetSteps = 0, recordVein = false) {
     const len = loop.length;
+    const veinId = veins.length;
+    veins.push({ id: veinId, kind: recordVein ? 'exit' : 'interior', phase, length: len });
     const total = len * (len - 1);
     const preSteps = (total - (offsetSteps % total)) % total;
     const local = Array.from({length: len}, (_, i) => (i < len - 1 ? i : EMPTY));
@@ -42,6 +46,7 @@ export function createLatticeMotion() {
       if (occupancy[slot] !== EMPTY) {
         throw new Error('Overlapping loop slot at ' + loop[i].join(','));
       }
+      slotToVein[slot] = veinId;
       if (local[i] === EMPTY) {
         // Reserve the internal vacancy so stationary pass stays clear of it.
         occupancy[slot] = -2;
@@ -178,5 +183,79 @@ export function createLatticeMotion() {
     }
     states.push(next);
   }
-  return {states, schedule, bridgeId, exitRoomIds, exitVeinRoomIds, roomCount:initialArray.length, movingCount:movedSet.size};
+  return {states, schedule, bridgeId, exitRoomIds, exitVeinRoomIds, veins, slotToVein, roomCount:initialArray.length, movingCount:movedSet.size};
+}
+
+let sharedMotion = null;
+
+export function getSharedLatticeMotion() {
+  if (!sharedMotion) sharedMotion = createLatticeMotion();
+  return sharedMotion;
+}
+
+export function queryChamberVeinState(motion, coord, shiftIndex = 0, out = null) {
+  const state = out ?? { nextCoord: [0, 0, 0], shiftDelta: [0, 0, 0] };
+  if (!state.nextCoord) state.nextCoord = [0, 0, 0];
+  if (!state.shiftDelta) state.shiftDelta = [0, 0, 0];
+
+  const valid = Array.isArray(coord)
+    && coord.length === 3
+    && coord.every(v => Number.isInteger(v) && v >= 1 && v <= SIDE);
+  const clampedShift = ((Math.floor(Number.isFinite(shiftIndex) ? shiftIndex : 0) % CYCLE_SHIFTS) + CYCLE_SHIFTS) % CYCLE_SHIFTS;
+  const nextShift = clampedShift + 1;
+
+  if (!valid || !motion?.slotToVein || !motion?.schedule) {
+    state.inVein = false;
+    state.veinId = -1;
+    state.veinKind = 'stationary';
+    state.willShiftNext = false;
+    state.nextShift = nextShift;
+    state.nextCoord[0] = 13;
+    state.nextCoord[1] = 19;
+    state.nextCoord[2] = 16;
+    state.shiftDelta[0] = 0;
+    state.shiftDelta[1] = 0;
+    state.shiftDelta[2] = 0;
+    return state;
+  }
+
+  const slot = slotIndex(coord);
+  const veinId = motion.slotToVein[slot];
+  const inVein = veinId >= 0;
+  state.inVein = inVein;
+  state.veinId = veinId;
+  state.veinKind = inVein && motion.veins?.[veinId] ? motion.veins[veinId].kind : 'stationary';
+  state.nextShift = nextShift;
+
+  const slides = motion.schedule[nextShift] ?? [];
+  let matchedTo = -1;
+  for (let i = 0; i < slides.length; i++) {
+    const slide = slides[i];
+    if (slide.from === slot && slide.room !== motion.bridgeId) {
+      matchedTo = slide.to;
+      break;
+    }
+  }
+
+  if (matchedTo >= 0) {
+    const nx = Math.floor(matchedTo / (AXIS_LENGTH * AXIS_LENGTH));
+    const ny = Math.floor(matchedTo / AXIS_LENGTH) % AXIS_LENGTH;
+    const nz = matchedTo % AXIS_LENGTH;
+    state.willShiftNext = true;
+    state.nextCoord[0] = nx;
+    state.nextCoord[1] = ny;
+    state.nextCoord[2] = nz;
+    state.shiftDelta[0] = nx - coord[0];
+    state.shiftDelta[1] = ny - coord[1];
+    state.shiftDelta[2] = nz - coord[2];
+  } else {
+    state.willShiftNext = false;
+    state.nextCoord[0] = coord[0];
+    state.nextCoord[1] = coord[1];
+    state.nextCoord[2] = coord[2];
+    state.shiftDelta[0] = 0;
+    state.shiftDelta[1] = 0;
+    state.shiftDelta[2] = 0;
+  }
+  return state;
 }

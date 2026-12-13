@@ -126,3 +126,31 @@ To illustrate a symmetric shell-gap patrol in which one exterior Bridge services
 - Route the lone amber Bridge over a `162`-slot closed Hamiltonian circuit in the `15.5`-foot shell clearance gap (`shifts 0, 30, 60, 90, 120, 150, 180`, finishing with a vertical ascent from `(14, 27, 0)` into `(14, 27, 14)` at shift `180`).
 - Pace each `90`-step internal `2 × 5` vein across `180` shifts (two shifts per step, interleaved even/odd phases) and phase-align all `6` face-center exit veins (`shifts 0, 30, 60, 90, 120, 150`) so each exit room docks directly inside its corresponding shell exit every `4` hours and all `181` active chambers restore simultaneously at `shift 180` (`24h 00m`).
 - In First person, keep boundary hatch controls active so opening an outer-edge hatch opens Door A onto the dark `15.5`-foot exterior shell void (`NO ADJACENT ROOM`, close-only).
+
+## D-024 Present the explorer as a 1987 NTSC / colony-terminal CRT monitor with selectable phosphor and audio bed (2026-12-06, status: accepted)
+
+To unify the research console and WebGL viewport under a cohesive 1987 colony-computer aesthetic:
+- Add CRT raster optics (subtle barrel curvature, horizontal scanlines, RGB convergence offset, slow 60 Hz hum bar, and brief sync-tear/static glitches on chapter cuts and traps) inside the WebGL2 composite shader (`src/cinema.mjs`) paired with a lightweight DOM scanline overlay (`site.css`), disabled automatically under `prefers-reduced-motion`.
+- Support live-switchable P31 Green (default), P3 Amber, and P11 Blue phosphor palettes (`[data-phosphor]` + `GRN` / `AMB` / `BLU` bezel selector, persisted in `localStorage`) grading both HTML telemetry and WebGL output uniformly.
+- Add a buildless, mute-by-default Web Audio synthesizer (`src/audio.mjs`, toggled via `Audio: Off / On`) generating a 60 Hz CRT hum, subtle tape hiss, step chirps, chapter-cut static bursts, mechanical hatch latches, docking chimes, and hazard alarms.
+
+## D-025 Make all six face-center exits mathematically decipherable and traversable in First person (2026-12-06, status: accepted)
+
+To ensure the 6-exit Cube can be genuinely solved from inside rather than relying only on overview omniscience:
+- Assign strictly composite 3-digit codes (`EXIT_DOCK_CODES` in `src/lattice.mjs`) to all six inner face-center exit docks (`(14, 26, 14)`, `(26, 14, 14)`, `(14, 14, 26)`, `(14, 1, 14)`, `(1, 14, 14)`, `(14, 14, 1)`) so none of the six docks is trapped, each has a trap-free path from `(13, 19, 16)`, and each room's first cyclic digit difference decodes directly into its adjacent shell-gap Bridge slot (`0` or `27`).
+- Display each room's decoded cyclic trajectory and Bridge-contact warning inside the Room analysis modal (`[data-decoded-path]`, `[data-exit-clue]`).
+- When opening the outward hatch of a Bridge exit dock in First person, stage the docked amber Bridge chamber and outer-shell exit portal (`stageBridgeExit` in `src/chamber.mjs`) with an exit action (`[data-escape-overlay]`).
+
+## D-026 Resolve film single-exit canon vs. 6-exit patrol with a runtime toggle (2026-12-12, status: accepted)
+
+To satisfy both film accuracy (`D-001`, `D-013`) and symmetric exploration (`D-023`, `D-025`) without splitting codebases, resolving held tension `T-001`:
+- Keep `'patrol'` (6-Exit Patrol across all six face centers every 4 simulated hours) as the default `activeExitMode` in `src/lattice.mjs`, and add `EXIT_MODES`, `normalizeExitMode`, `getExitMode`, `setExitMode`, and `isActiveExitDock`.
+- Provide a **Canon 1-Exit / 6-Exit Patrol** toggle (`[data-exit-mode-toggle]`) in Settings → Challenge Modes (`index.html`, `src/explorer.mjs`) backed across `src/bridge-cycle.mjs` (`getActiveShellExits`, `dockedExitAtShift`), `src/first-person/survival.mjs` (`computeLiveShiftState`), `src/outer-shell.mjs`, `src/overview-scene.mjs`, `src/motion-scene.mjs`, and `src/bridge-view.mjs`: in `'canon'` mode, only `+Y` `(14, 26, 14)` acts as an exit dock (docking once per 24h cycle on shift `0`/`180`), while the other five face-center rooms remain safe boundary rooms without forced shell-exit codes.
+
+## Held tensions
+
+### T-001 Film single-exit canon vs. symmetric 6-exit patrol model (resolved by D-026)
+
+- **Truth A:** The screenplay confirms only one exit (`There's one door`, `D-001`, `D-013`) where the outer Bridge docks at `(14, 27, 14)`.
+- **Truth B:** `D-023` and `D-025` place `6` face-center shell exits serviced every `4` hours by a `162`-slot orbital Bridge so every face of the cube is symmetrically explorable and decipherable from within.
+- **Status:** Resolved by `D-026` (`P19-02`) with a runtime **Canon 1-Exit / 6-Exit Patrol** toggle in Settings.

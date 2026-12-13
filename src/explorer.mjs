@@ -1,49 +1,24 @@
 import {
-  CAPACITY, FILM_ROOM, INTERIOR_SIZE_FEET, LATTICE_SIZE_FEET, ROOM_SIZE_FEET, SHELL_INTERIOR_FEET, SIDE,
-  decodeRoomPath, findSafePath, formatFactorization, isFilmRoom, neighbor, roomCenterFeet, roomCodes,
-  roomHazard, roomSurvey, sampleRoom, visibleRooms, wireframePositions, worldAxis
+  CAPACITY, INTERIOR_SIZE_FEET, LATTICE_SIZE_FEET, SIDE, TRAP_SENSORS, TRAP_TYPES,
+  dailyCubeSeed, findTrapRoom, getCubeSeed, getExitMode, roomCenterFeet, seededSpawnRoom, setCubeSeed, setExitMode
 } from './lattice.mjs';
 import { createChamber } from './chamber.mjs';
 import { createBridgeView } from './bridge-view.mjs';
-import { BRIDGE_DOCK_SHIFT, BRIDGE_INNER_DOCK, BRIDGE_SLOTS, CYCLE_SHIFTS } from './bridge-cycle.mjs';
-import { createOuterShell } from './outer-shell.mjs';
 import {
-  attachInstanceGlow, createAtmosphericDust, createChamberEnvironmentMap, createCinematicPipeline,
-  createEnvironmentMap, createInstancedGlowMaterial, createPodMaps
+  createChamberEnvironmentMap, createCinematicPipeline, createEnvironmentMap, createPodMaps
 } from './cinema.mjs';
-
-const EYE_HEIGHT_FEET = 5.25;
-const WALL_CLEARANCE_FEET = 1;
-const WALK_SPEED_FEET_PER_SECOND = 3;
-const ROOM_HALF = ROOM_SIZE_FEET / 2;
-const INTERIOR_HALF = INTERIOR_SIZE_FEET / 2;
-const FLOOR_EYE_Y = EYE_HEIGHT_FEET - INTERIOR_HALF;
-const OPEN_MS = 2300;
-const ENTER_MS = 3000;
-const ABORT_MS = 1350;
-const DOOR_CLOSE_MS = 850;
-const DOOR_OPEN_ANGLE = 1.72;
-const TRAP_NAMES = {
-  'razor-wire': 'Razor-wire grid',
-  'flamethrower': 'Flamethrower jets',
-  'acid-spray': 'Acid spray nozzles',
-  'spike-array': 'Retractable spike array'
-};
-const SURVEY_MS = 5200;
-const DECODE_MS = 8800;
-const APPROACH_MS = 3900;
-const INSPECT_MS = 7500;
-const SOLVE_MS = 13500;
-const SOLVE_TRAVEL_MS = 11200;
-const FADE_MS = 320;
-const MOTION_CHAPTERS = [
-  {title:'Full movement cycle · 0 → 180 (24h)', duration:16000, from:0, to:CYCLE_SHIFTS, travel:14800, full:true, showCount:true, orbit:true, wireframe:true, slideStart:0.08},
-  {title:'Bridge docking · Y = 27 gap', duration:5800, from:BRIDGE_DOCK_SHIFT - 6, to:BRIDGE_DOCK_SHIFT, travel:3800, full:false, slideStart:0.08},
-  {title:'Exit alignment', duration:16000, from:0, to:CYCLE_SHIFTS, travel:11000, full:true, wireframe:true, focusExit:true, slideStart:0.08}
-];
-const INSPECTION_END = SURVEY_MS + DECODE_MS + APPROACH_MS + INSPECT_MS;
-const SOLVE_END = INSPECTION_END + SOLVE_MS;
-const TOUR_END = SOLVE_END + MOTION_CHAPTERS.reduce((duration, chapter) => duration + chapter.duration, 0);
+import { createTerminalAudio } from './audio.mjs';
+import {
+  createDebugHud, renderRoomInspector, setupBezelControls, setupFullscreen, setupScratchpad
+} from './console-ui.mjs';
+import { createOverviewScene } from './overview-scene.mjs';
+import { TRAP_NAMES, computeThumbstickAxes, createFirstPersonController } from './first-person.mjs';
+import { INSPECTION_END, SOLVE_END, createPresentationDirector } from './presentation.mjs';
+import { buildShareUrl, parseUrlState } from './url-state.mjs';
+import {
+  createChalkMarkStore, createRouteRecorder, createRunTelemetry, formatEscapeSummary, formatSplitDelta,
+  importRouteJson, sampleGhostTimeline, sampleRouteAt, stepReplayProgress, summarizeRoute
+} from './route-codec.mjs';
 
 const root = document.querySelector('#cube-room-explorer');
 const find = name => root.querySelector('[data-' + name + ']');
@@ -56,11 +31,60 @@ const fullButton = find('full');
 const wireButton = find('wireframe');
 const hazardButton = find('hazard-scan');
 const playButton = find('presentation');
+const copyLinkButton = find('copy-link');
+const routeToggle = find('route-toggle');
+const routePanel = find('route-panel');
+const routeClose = find('route-close');
+const routeSummary = find('route-summary');
+const routePrev = find('route-prev');
+const routePlay = find('route-play');
+const routeNext = find('route-next');
+const routeSpeed = find('route-speed');
+const routeGhostMode = find('route-ghost-mode');
+const routeSplit = find('route-split');
+const routeScrubber = find('route-scrubber');
+const routeStep = find('route-step');
+const routeExport = find('route-export');
+const routeImport = find('route-import');
+const routeFile = find('route-file');
+const routeClear = find('route-clear');
+const routeStatus = find('route-status');
+const survivalToggle = find('survival-toggle');
+const ironmanToggle = find('ironman-toggle');
+const exitModeToggle = find('exit-mode-toggle');
+const seedInput = find('seed-input');
+const seedApply = find('seed-apply');
+const seedDaily = find('seed-daily');
+const seedReset = find('seed-reset');
+const seedStatus = find('seed-status');
+const sandboxSelect = find('sandbox-trap');
+const sandboxEnter = find('sandbox-enter');
+const sandboxTrigger = find('sandbox-trigger');
+const sandboxNote = find('sandbox-note');
 const bridgeButton = find('bridge-toggle');
 const motionButton = find('motion-toggle');
+const inspectorToggle = find('inspector-toggle');
+const inspectorModal = find('inspector-modal');
+const inspectorClose = find('inspector-close');
+const settingsToggle = find('settings-toggle');
+const settingsModal = find('settings-modal');
+const settingsClose = find('settings-close');
+const touchToggle = find('touch-toggle');
+const touchControls = find('touch-controls');
+const touchStick = find('touch-stick');
+const touchKnob = find('touch-knob');
+const touchInteract = find('touch-interact');
+const touchCrouch = find('touch-crouch');
+const touchBoot = find('touch-boot');
+const touchFlare = find('touch-flare');
 const enterButton = find('inspect-enter');
+const quickEnterButton = find('quick-enter');
 const hazardStatus = find('hazard-status');
 const thresholdWarning = find('threshold-warning');
+const shiftHud = find('shift-hud');
+const shiftClock = find('shift-clock');
+const shiftObjective = find('shift-objective');
+const bootHud = find('boot-hud');
 const doorwayOverlay = find('doorway-overlay');
 const doorwayTitle = find('doorway-title');
 const doorwayCodes = find('doorway-codes');
@@ -70,779 +94,316 @@ const trapOverlay = find('trap-overlay');
 const trapTitle = find('trap-title');
 const trapDetail = find('trap-detail');
 const trapReturn = find('trap-return');
+const escapeOverlay = find('escape-overlay');
+const escapeKicker = find('escape-kicker');
+const escapeDetail = find('escape-detail');
+const escapeStats = find('escape-stats');
+const escapeWhiteout = find('escape-whiteout');
+const escapeShare = find('escape-share');
+const escapeReturn = find('escape-return');
 const doors = [...root.querySelectorAll('[data-door]')];
 const codeFields = [...root.querySelectorAll('[data-code]')];
 const sumFields = [...root.querySelectorAll('[data-sum]')];
 const factorFields = [...root.querySelectorAll('[data-factors]')];
 const coordinateFields = [...root.querySelectorAll('[data-coordinate]')];
 const format = new Intl.NumberFormat('en-US');
-const dimensions = [INTERIOR_SIZE_FEET, INTERIOR_SIZE_FEET, INTERIOR_SIZE_FEET].join(' × ') + ' ft';
-find('room-size').textContent = dimensions;
-document.querySelector('[data-lattice-size]').textContent = LATTICE_SIZE_FEET;
+
+find('room-size').textContent = [INTERIOR_SIZE_FEET, INTERIOR_SIZE_FEET, INTERIOR_SIZE_FEET].join(' × ') + ' ft';
+const latticeSizeEl = document.querySelector('[data-lattice-size]');
+if (latticeSizeEl) latticeSizeEl.textContent = LATTICE_SIZE_FEET;
 
 try {
   const three = await import('../vendor/three.module.min.js');
   start(three);
-  setupFullscreen();
+  setupFullscreen(root, find);
 } catch (error) {
   find('error').textContent = 'The 3D explorer needs WebGL 2. The room-code example is still available.';
   find('error').hidden = false;
-  for (const control of [...modes, ...axisControls, depthControl, fullButton, enterButton]) control.disabled = true;
+  for (const control of [...modes, ...axisControls, depthControl, fullButton, enterButton, quickEnterButton, seedInput, seedApply, seedDaily, seedReset, sandboxSelect, sandboxEnter, sandboxTrigger]) {
+    if (control) control.disabled = true;
+  }
   console.error('Cube explorer initialization failed', error);
 }
 
 function start(T) {
-  const renderer = new T.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const pipeline = createCinematicPipeline(T, renderer);
   const envMap = createEnvironmentMap(T, renderer);
   const chamberEnvMap = createChamberEnvironmentMap(T, renderer);
   const podMaps = createPodMaps(T);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const audio = createTerminalAudio();
+  pipeline.setReducedMotion(reducedMotion.matches);
+  reducedMotion.addEventListener('change', () => pipeline.setReducedMotion(reducedMotion.matches));
+
   const renderScene = (targetScene, targetCamera, time, fxOptions = {}) => {
     pipeline.render(targetScene, targetCamera, time, {
       ...fxOptions,
-      grain: reducedMotion.matches ? 0 : (fxOptions.grain ?? 0.015)
+      grain: reducedMotion.matches ? 0 : (fxOptions.grain ?? 0.020)
     });
   };
-  const cinema = {envMap, podMaps, renderScene};
+  const cinema = { envMap, podMaps, renderScene, audio };
 
   const canvas = renderer.domElement;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Interactive 26 by 26 by 26 room lattice');
   stage.prepend(canvas);
-  const overview = new T.Scene();
-  overview.background = new T.Color('#04080d');
-  overview.fog = new T.FogExp2('#04080d', 0.00038);
-  overview.environment = envMap;
 
   const chamber = createChamber(T, chamberEnvMap);
   const { scene: interior, hatches } = chamber;
-  const orbit = new T.OrthographicCamera(-280, 280, 280, -280, 1, 4200);
   const eye = new T.PerspectiveCamera(70, 1, .08, 42);
   eye.rotation.order = 'YXZ';
   const ray = new T.Raycaster();
   const pointer = new T.Vector2();
-  const matrix = new T.Matrix4();
-  const origin = new T.Vector3();
-  const worldUp = new T.Vector3(0, 1, 0);
+  const finePointer = matchMedia('(any-pointer: fine)');
+  const coarsePointer = matchMedia('(pointer: coarse)');
+  let touchControlsPref = 'auto';
+  let activeTouchStickId = null;
+  const touchAxesScratch = { x: 0, y: 0, knobX: 0, knobY: 0 };
+  const viewer = root.querySelector('.viewer');
 
-  const cellGeometry = new T.BoxGeometry(ROOM_SIZE_FEET, ROOM_SIZE_FEET, ROOM_SIZE_FEET);
-  const cellGlow = attachInstanceGlow(T, cellGeometry, CAPACITY, 0.22);
-  const cellMaterial = createInstancedGlowMaterial(T, {
-    map: podMaps.map,
-    emissiveMap: podMaps.emissiveMap,
-    roughnessMap: podMaps.roughnessMap,
-    bumpMap: podMaps.bumpMap,
-    bumpScale: 0.14,
-    metalness: 0.62,
-    roughness: 0.44
-  });
-  const cells = new T.InstancedMesh(cellGeometry, cellMaterial, CAPACITY);
-  cells.instanceMatrix.setUsage(T.DynamicDrawUsage);
-
-  const wire = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({
-    color:'#7ef5e2', transparent:true, opacity:.16, depthWrite:false
-  }));
-  wire.visible = false;
-  const boundsGeometry = new T.BoxGeometry(LATTICE_SIZE_FEET, LATTICE_SIZE_FEET, LATTICE_SIZE_FEET);
-  const bounds = new T.LineSegments(new T.EdgesGeometry(boundsGeometry), new T.LineDashedMaterial({
-    color:'#6bb8b8', transparent:true, opacity:.55, depthWrite:false, dashSize:5, gapSize:4
-  }));
-  boundsGeometry.dispose();
-  bounds.computeLineDistances();
-
-  // Holographic tactical selection cage around the inspected room
-  const outline = createSelectionReticle(T, cellGeometry);
-  const exampleCodes = roomCodes(FILM_ROOM);
-  const exampleSlots = decodeRoomPath(exampleCodes);
-  const slotMarkers = new T.Group();
-  const slotEdges = new T.EdgesGeometry(cellGeometry);
-  const slotFill = new T.MeshBasicMaterial({
-    color: new T.Color().setRGB(1.8, 1.35, 0.6),
-    transparent: true,
-    opacity: .16,
-    depthTest: false,
-    depthWrite: false
-  });
-  const markers = exampleSlots.slice(0, -1).map(slot => {
-    const edges = new T.LineSegments(slotEdges, new T.LineBasicMaterial({
-      color: new T.Color().setRGB(2.4, 1.75, 0.72),
-      transparent: true,
-      depthTest: false,
-      depthWrite: false
-    }));
-    const fill = new T.Mesh(cellGeometry, slotFill);
-    edges.renderOrder = 5;
-    fill.renderOrder = 4;
-    edges.position.set(...roomCenterFeet(slot));
-    fill.position.copy(edges.position);
-    slotMarkers.add(edges, fill);
-    return {edges, fill};
-  });
-  slotMarkers.visible = false;
-
-  const innerSolvePath = findSafePath(FILM_ROOM, BRIDGE_INNER_DOCK) ?? [FILM_ROOM];
-  const solvePath = [...innerSolvePath, BRIDGE_SLOTS[0]];
-  const solveSteps = solvePath.map((coord, index) => {
-    if (index === solvePath.length - 1) {
-      return {
-        coord: [...BRIDGE_SLOTS[0]],
-        isBridge: true,
-        codes: null,
-        factors: null,
-        adjTraps: []
-      };
-    }
-    const hazard = roomHazard(coord);
-    const adjTraps = [0, 1, 2, 3, 4, 5].map(d => neighbor(coord, d)).filter(n => n && roomHazard(n).trapped);
-    return {
-      coord,
-      isBridge: false,
-      codes: roomCodes(coord),
-      factors: hazard.axes.map(axis => formatFactorization(axis)).join(' · '),
-      adjTraps
-    };
-  });
-  const solveCentroid = new T.Vector3();
-  const solvePoints = solvePath.map(coord => {
-    const pt = new T.Vector3(...roomCenterFeet(coord));
-    solveCentroid.add(pt);
-    return pt;
-  });
-  solveCentroid.divideScalar(solvePoints.length);
-
-  const solveMarkers = new T.Group();
-  const solveLineGeo = new T.BufferGeometry().setFromPoints(solvePoints);
-  const solveLine = new T.Line(solveLineGeo, new T.LineBasicMaterial({
-    color: new T.Color().setRGB(0.65, 2.8, 2.3),
-    transparent: true,
-    opacity: .95,
-    depthTest: false,
-    depthWrite: false
-  }));
-  solveLine.renderOrder = 6;
-  const solveActiveCage = new T.LineSegments(slotEdges, new T.LineBasicMaterial({
-    color: new T.Color().setRGB(0.85, 3.0, 2.6),
-    transparent: true,
-    depthTest: false,
-    depthWrite: false
-  }));
-  solveActiveCage.scale.setScalar(1.04);
-  solveActiveCage.renderOrder = 6;
-  const solveActiveFill = new T.Mesh(cellGeometry, new T.MeshBasicMaterial({
-    color: '#7bf5e3',
-    transparent: true,
-    opacity: .24,
-    depthTest: false,
-    depthWrite: false
-  }));
-  solveActiveFill.renderOrder = 5;
-  const solveBridgeCage = new T.LineSegments(slotEdges, new T.LineBasicMaterial({
-    color: new T.Color().setRGB(2.8, 1.85, 0.72),
-    transparent: true,
-    depthTest: false,
-    depthWrite: false
-  }));
-  solveBridgeCage.scale.setScalar(1.06);
-  solveBridgeCage.renderOrder = 6;
-  solveBridgeCage.position.set(...roomCenterFeet(BRIDGE_SLOTS[0]));
-  const solveBridgeFill = new T.Mesh(cellGeometry, new T.MeshBasicMaterial({
-    color: '#e8a848',
-    transparent: true,
-    opacity: .28,
-    depthTest: false,
-    depthWrite: false
-  }));
-  solveBridgeFill.renderOrder = 5;
-  solveBridgeFill.position.copy(solveBridgeCage.position);
-  solveMarkers.add(solveLine, solveActiveCage, solveActiveFill, solveBridgeCage, solveBridgeFill);
-
-  const solveTrapEdgeMat = new T.LineBasicMaterial({
-    color: new T.Color().setRGB(2.6, 0.58, 0.48),
-    transparent: true,
-    opacity: .92,
-    depthTest: false,
-    depthWrite: false
-  });
-  const solveTrapFillMat = new T.MeshBasicMaterial({
-    color: '#e85245',
-    transparent: true,
-    opacity: .18,
-    depthTest: false,
-    depthWrite: false
-  });
-  const solveTrapBoxes = Array.from({length: 6}, () => {
-    const edges = new T.LineSegments(slotEdges, solveTrapEdgeMat);
-    const fill = new T.Mesh(cellGeometry, solveTrapFillMat);
-    edges.renderOrder = 6;
-    fill.renderOrder = 5;
-    edges.visible = false;
-    fill.visible = false;
-    solveMarkers.add(edges, fill);
-    return {edges, fill};
-  });
-  solveMarkers.visible = false;
-
-  const ambient = new T.HemisphereLight('#c4f0f8', '#1b2a33', 1.1);
-  const sun = new T.DirectionalLight('#dcfaff', 2.45);
-  sun.position.set(420, 640, 340);
-  const rim = new T.DirectionalLight('#f2b468', 1.25);
-  rim.position.set(-480, -160, -440);
-  const overviewDust = createAtmosphericDust(T, {
-    count: 240, span: 540, size: 1.45, color: '#9cf5ec', opacity: 0.20, seed: 403
-  });
-  overview.add(cells, wire, bounds, outline, slotMarkers, solveMarkers, createOuterShell(T), overviewDust, ambient, sun, rim);
-
-  find('shell-span').textContent = SHELL_INTERIOR_FEET + ' ft shell';
-  const positions = [];
-  let room = [...FILM_ROOM];
-  let lastSafeRoom = [...FILM_ROOM];
-  let selectedCellIndex = -1;
+  const initialUrl = parseUrlState(location.search, location.hash);
+  if (initialUrl.seed) {
+    setCubeSeed(initialUrl.seed);
+  }
+  let room = initialUrl.room
+    ? [...initialUrl.room]
+    : (initialUrl.route?.rooms?.length
+      ? [...initialUrl.route.rooms[initialUrl.route.rooms.length - 1]]
+      : seededSpawnRoom());
+  const routeRecorder = createRouteRecorder(room);
+  const chalkStore = createChalkMarkStore();
+  const REPLAY_SPEEDS = [1, 2, 4];
+  let replayPlaying = false;
+  let replayProgress = 0;
+  let replaySpeedIndex = 0;
+  let replayLastTime = -1;
+  let replayLastStep = -1;
+  let ghostMode = 'follow';
+  const ghostSampleScratch = {};
+  let suppressRouteRecord = false;
   let inRoom = false;
+  let survivalMode = false;
+  let ironmanMode = 'off';
+  const runTelemetry = createRunTelemetry({ startMs: performance.now(), survival: survivalMode });
+  let lastEscapeShareUrl = '';
+  let escapeShareTimer = 0;
   let wireframe = false;
   let hazardScan = false;
-  let presentation;
   let inBridge = '';
-  let crossing = null;
-  let doorClosing = null;
-  let deathCam = null;
-  let trapArmed = false;
-  const safeAnchor = new T.Vector3();
-  const bridge = createBridgeView(T, root, draw, cinema);
-  const viewer = root.querySelector('.viewer');
-  const readout = find('presentation-readout');
-  const readoutPhase = find('presentation-phase');
-  const readoutProgress = find('presentation-progress');
-  const readoutChapter = find('presentation-chapter');
-  const readoutRoom = find('presentation-room');
-  const readoutMechanics = find('presentation-mechanics');
-  const readoutDecoder = find('presentation-decoder');
-  const readoutSolve = find('presentation-solve');
-  const readoutSection = find('presentation-section');
-  find('decoder-code').textContent = exampleCodes.join(' / ');
-  const decoderSlots = find('decoder-slots');
-  const decoderDelta = find('decoder-delta');
-  const slotLabels = ['Start', 'Slot 2', 'Slot 3', 'Return'];
-  for (const [step, slot] of exampleSlots.entries()) {
-    const row = document.createElement('div');
-    const label = document.createElement('dt');
-    const value = document.createElement('dd');
-    label.textContent = slotLabels[step];
-    value.textContent = '(' + slot.join(', ') + ')';
-    row.append(label, value);
-    decoderSlots.append(row);
-  }
-  let azimuth = .57;
-  let elevation = .43;
-  let zoom = 1;
   let drag;
-  let lockRequest;
-  let lockBlocked = false;
-  let resumeLockOnFocus = false;
-  let windowBlurred = false;
+  let lockAcquiredAt = 0;
+  let ignoreNextLockedMouseMove = false;
   let frame = 0;
   let previousTime;
   let lastCut = Number(depthControl.value);
-  const cellPalette = ['#3b6a73', '#427780', '#4a7f87', '#53868d', '#588a92'].map(value => new T.Color(value));
-  const safeScanColor = new T.Color('#274852');
-  const trappedScanColor = new T.Color('#d94b43');
-  const cellGlows = pos => {
-    if (hazardScan) return roomHazard(pos).trapped ? 1.15 : 0.12;
-    const [x, y, z] = pos;
-    return 0.16 + ((x * 13 + y * 7 + z * 19) % 5) * 0.032;
-  };
-  const cellTint = pos => {
-    if (hazardScan) return roomHazard(pos).trapped ? trappedScanColor : safeScanColor;
-    const [x, y, z] = pos;
-    return cellPalette[(x * 29 + y * 17 + z * 43) % cellPalette.length];
-  };
-  const scaleFeet = ROOM_SIZE_FEET * 5;
-  const scale = find('scale-marker');
-  find('scale-label').textContent = scaleFeet + ' ft';
-  const cutMarker = find('cut-marker');
-  const orientationAxes = [...root.querySelectorAll('[data-orientation-axis]')];
-  const cameraAxis = new T.Vector3();
-  const keys = new Set();
-  const finePointer = matchMedia('(any-pointer: fine)');
-  const supportsLock = typeof canvas.requestPointerLock === 'function';
-  const pointerLocked = () => document.pointerLockElement === canvas;
-  const movement = new T.Vector3();
-  const forward = new T.Vector3();
 
-  function readoutInsets() {
-    return [0, 0];
-  }
+  const bridge = createBridgeView(T, root, draw, cinema);
 
-  function updateOrbit() {
-    const height = Math.max(1, stage.clientHeight);
-    const width = Math.max(1, stage.clientWidth);
-    const aspect = width / height;
-    const [insetX, insetY] = presentation?.phase === 'decoder' || presentation?.phase === 'solve' ? readoutInsets(width) : [0, 0];
-    // Fit the shorter unobstructed dimension with equal pixel scale on both axes.
-    const span = Math.max(1, Math.min(width - insetX, height - insetY));
-    const halfHeight = SHELL_INTERIOR_FEET * .88 * zoom * height / span;
-    const horizontalOffset = insetX * halfHeight / height;
-    const verticalOffset = insetY * halfHeight / height;
-    orbit.left = -halfHeight * aspect + horizontalOffset;
-    orbit.right = halfHeight * aspect + horizontalOffset;
-    orbit.top = halfHeight - verticalOffset;
-    scale.style.setProperty('--scale-width', scaleFeet * height / (2 * halfHeight) + 'px');
-    orbit.bottom = -halfHeight - verticalOffset;
-    orbit.updateProjectionMatrix();
-    const distance = ROOM_SIZE_FEET * 70;
-    const horizontal = distance * Math.cos(elevation);
-    orbit.position.set(horizontal * Math.sin(azimuth), distance * Math.sin(elevation), horizontal * Math.cos(azimuth)).add(origin);
-    orbit.lookAt(origin);
-    orbit.updateMatrixWorld();
-    for (const [axis, indicator] of orientationAxes.entries()) {
-      cameraAxis.set(0, 0, 0).setComponent(worldAxis(axis), 1).transformDirection(orbit.matrixWorldInverse);
-      const x = 24 * cameraAxis.x;
-      const y = -24 * cameraAxis.y;
-      indicator.style.setProperty('--axis-x', x + 'px');
-      indicator.style.setProperty('--axis-y', y + 'px');
-      indicator.style.setProperty('--axis-length', Math.hypot(x, y) + 'px');
-      indicator.style.setProperty('--axis-angle', Math.atan2(y, x) + 'rad');
+  const overview = createOverviewScene(T, {
+    envMap,
+    podMaps,
+    stage,
+    find,
+    currentAxis,
+    depthControl,
+    fullButton,
+    isWireframe: () => wireframe,
+    isHazardScan: () => hazardScan,
+    isSolvePhase: () => presentation.getPhase() === 'solve',
+    onUpdateModeStatus: updateModeStatus,
+    onSelectRoom: selectedRoom
+  });
+
+  const firstPerson = createFirstPersonController(T, {
+    canvas,
+    eye,
+    chamber,
+    hatches,
+    interior,
+    pipeline,
+    audio,
+    doors,
+    doorwayOverlay,
+    doorwayTitle,
+    doorwayCodes,
+    doorwayEnter,
+    thresholdWarning,
+    shiftHud,
+    shiftClock,
+    shiftObjective,
+    bootHud,
+    trapOverlay,
+    trapTitle,
+    trapDetail,
+    trapReturn,
+    escapeOverlay,
+    escapeDetail,
+    escapeWhiteout,
+    reducedMotion,
+    finePointer,
+    getRoom: () => room,
+    setRoom: (nextRoom) => {
+      const prevRoom = room;
+      room = [...nextRoom];
+      if (!suppressRouteRecord) {
+        runTelemetry.recordRoomStep(prevRoom, room);
+        routeRecorder.recordRoom(room, runTelemetry.snapshot(performance.now()).elapsedMs);
+        overview.setCustomRoute(routeRecorder.getRooms());
+        syncRouteUi();
+      }
+    },
+    isInRoom: () => inRoom,
+    isInBridge: () => Boolean(inBridge),
+    isPresenting: () => presentation.isActive(),
+    isSurvivalMode: () => survivalMode,
+    isIronmanMode: () => ironmanMode !== 'off',
+    isIronmanRandomSpawn: () => ironmanMode === 'random',
+    onIronmanReset: (spawnRoom) => {
+      firstPerson.resetBoots?.();
+      chalkStore.clear();
+      syncRoomChalkMarks();
+      routeRecorder.reset(spawnRoom);
+      overview.setCustomRoute(routeRecorder.getRooms());
+      runTelemetry.reset({ startMs: performance.now(), survival: survivalMode });
+      syncRouteUi();
+    },
+    onBootThrown: () => runTelemetry.recordBootProbe(),
+    onTrapSurvived: () => runTelemetry.recordTrapSurvived(),
+    onTrapTriggered: () => runTelemetry.recordTrapDeath(),
+    onEscape: ({ room: exitRoom, targetCoord }) => {
+      const telemetry = runTelemetry.snapshot(performance.now());
+      const routeSummary = summarizeRoute(routeRecorder.getRooms());
+      const routeToken = routeRecorder.getSteps().length > 0 ? routeRecorder.encode() : undefined;
+      const shareUrl = buildShareUrl(location.href, { room: exitRoom, routeToken, seed: getCubeSeed() });
+      const summary = formatEscapeSummary({ room: exitRoom, targetCoord, telemetry, routeSummary, shareUrl });
+      if (escapeKicker) escapeKicker.textContent = summary.kicker;
+      if (escapeDetail) escapeDetail.textContent = summary.detail;
+      if (escapeStats) {
+        escapeStats.replaceChildren();
+        for (const stat of summary.stats) {
+          const item = document.createElement('div');
+          const dt = document.createElement('dt');
+          const dd = document.createElement('dd');
+          dt.textContent = stat.label;
+          dd.textContent = stat.value;
+          item.append(dt, dd);
+          escapeStats.append(item);
+        }
+      }
+      lastEscapeShareUrl = summary.shareUrl;
+      if (escapeShare) {
+        clearTimeout(escapeShareTimer);
+        escapeShare.textContent = 'Copy ?route= link';
+        escapeShare.disabled = !lastEscapeShareUrl;
+      }
+    },
+    onInteract: () => activateAt(pointer.set(0, 0)),
+    onRoomUpdated: ({ guideOnly = false } = {}) => {
+      if (!guideOnly) selectedRoom();
+      updateGuide();
+      syncTouchControlsUi();
+    },
+    draw
+  });
+
+  const presentation = createPresentationDirector(T, {
+    canvas,
+    renderer,
+    viewer,
+    stage,
+    root,
+    find,
+    format,
+    pipeline,
+    audio,
+    bridge,
+    chamber,
+    overview,
+    eye,
+    reducedMotion,
+    axisControls,
+    depthControl,
+    currentAxis,
+    enterButton,
+    playButton,
+    getRoom: () => room,
+    setRoom: (nextRoom) => {
+      room = [...nextRoom];
+      if (!suppressRouteRecord) {
+        routeRecorder.recordRoom(room);
+        overview.setCustomRoute(routeRecorder.getRooms());
+        syncRouteUi();
+      }
+    },
+    isInRoom: () => inRoom,
+    setMode,
+    getInBridge: () => inBridge,
+    setBridgeMode,
+    setInspectorOpen,
+    selectedRoom,
+    clearDrag: () => { drag = undefined; },
+    draw
+  });
+
+  function syncRoomChalkMarks() {
+    for (let i = 0; i < 6; i += 1) {
+      chamber.setHatchChalkMark?.(i, chalkStore.get(room, i));
     }
   }
 
   function selectedRoom() {
-    if (selectedCellIndex >= 0 && selectedCellIndex < positions.length) {
-      cellGlow.setX(selectedCellIndex, cellGlows(positions[selectedCellIndex]));
-    }
-    outline.visible = room[currentAxis()] <= Number(depthControl.value);
-    outline.position.set(...roomCenterFeet(room));
-    if (outline.visible) {
-      selectedCellIndex = positions.findIndex(pos => pos[0] === room[0] && pos[1] === room[1] && pos[2] === room[2]);
-      if (selectedCellIndex >= 0) cellGlow.setX(selectedCellIndex, 1.75);
-    } else {
-      selectedCellIndex = -1;
-    }
-    cellGlow.needsUpdate = true;
-    const hazard = roomHazard(room);
-    chamber.setColor(room);
-    if (!crossing && !deathCam) chamber.setTrap(hazard.trapType);
-    find('source').textContent = isFilmRoom(room) ? 'Design reference example' : 'Generated hatch code';
-    find('fullscreen-room').textContent = 'Room (' + room.join(', ') + ')';
-    for (const [axis, entry] of hazard.axes.entries()) {
-      codeFields[axis].textContent = entry.code;
-      sumFields[axis].textContent = [...entry.code].join(' + ');
-      factorFields[axis].textContent = entry.primePower
-        ? formatFactorization(entry) + ' (prime power)'
-        : formatFactorization(entry);
-      factorFields[axis].dataset.primePower = String(entry.primePower);
-      coordinateFields[axis].textContent = room[axis];
-    }
-    hazardStatus.dataset.trapped = String(hazard.trapped);
-    hazardStatus.textContent = hazard.trapped
-      ? 'Trapped · ' + TRAP_NAMES[hazard.trapType]
-      : 'Safe · no prime power';
-    if (!inRoom) {
-      enterButton.textContent = hazard.trapped ? 'Enter threshold (trapped)' : 'Enter selected room';
-      enterButton.dataset.trapped = String(hazard.trapped);
-    } else {
-      enterButton.textContent = 'Return to overview';
-      enterButton.dataset.trapped = 'false';
-    }
-    for (const [index, button] of doors.entries()) {
-      const open = neighbor(room, index) !== null;
-      button.disabled = Boolean(crossing || deathCam);
-      button.dataset.edge = String(!open);
-      button.title = open ? '' : 'Outer edge — opens to 15.5 ft shell void';
-      chamber.setHatch(index, open);
-      button.setAttribute('aria-label', button.textContent + (open ? ' hatch' : ' outer edge void'));
+    overview.highlightSelectedRoom(room);
+    syncRoomChalkMarks();
+    renderRoomInspector({
+      room,
+      find,
+      codeFields,
+      sumFields,
+      factorFields,
+      coordinateFields,
+      hazardStatus,
+      doors,
+      enterButton,
+      inspectorToggle,
+      inRoom,
+      isBusy: firstPerson.isBusy(),
+      chamber,
+      trapNames: TRAP_NAMES,
+      survivalMode
+    });
+    if (inRoom && !firstPerson.isBusy()) {
+      firstPerson.syncRoomAftermath?.(room);
     }
     draw();
   }
 
-  function refreshWireframe(asLines = wireframe) {
-    cells.visible = !asLines;
-    wire.visible = asLines;
-    if (!asLines) return;
-    wire.material.opacity = presentation?.phase === 'decoder' || presentation?.phase === 'solve' ? .035 : .12;
-    wire.geometry.dispose();
-    wire.geometry = new T.BufferGeometry();
-    const lines = wireframePositions(currentAxis(), Number(depthControl.value));
-    wire.geometry.setAttribute('position', new T.Float32BufferAttribute(lines, 3));
+  function updateModeStatus(cellCount = overview.getCellCount()) {
+    const status = find('visible');
+    status.hidden = inRoom;
+    wireButton.hidden = inRoom;
+    hazardButton.hidden = inRoom;
+    if (quickEnterButton) quickEnterButton.hidden = inRoom || survivalMode;
+    status.textContent = format.format(cellCount) + ' / ' + format.format(CAPACITY) + ' rooms';
   }
 
-  function fillLattice() {
-    const depth = Number(depthControl.value);
-    bounds.visible = depth < SIDE;
-    cutMarker.hidden = !bounds.visible;
-    cutMarker.textContent = 'Cut ' + 'XYZ'[currentAxis()] + ' ≤ ' + depth;
-    depthControl.style.setProperty('--cut-ratio', (depth - 1) / (SIDE - 1) * 100 + '%');
-    positions.length = 0;
-    selectedCellIndex = -1;
-    for (const coordinate of visibleRooms(currentAxis(), depth)) {
-      const index = positions.length;
-      positions.push(coordinate);
-      cells.setMatrixAt(index, matrix.makeTranslation(...roomCenterFeet(coordinate)));
-      cells.setColorAt(index, cellTint(coordinate));
-      cellGlow.setX(index, cellGlows(coordinate));
+  function updateGuide() {
+    find('guide').textContent = firstPerson.getGuideText();
+  }
+
+  const debugHud = createDebugHud({
+    find,
+    pipeline,
+    getTelemetry: () => {
+      const b = bridge.getShift();
+      const mode = presentation.isActive()
+        ? `Tour · ${presentation.getPhase() ?? 'active'}`
+        : (inBridge === 'lattice' ? 'Lattice motion' : (inBridge === 'bridge' ? 'Bridge cycle' : (inRoom ? 'First person' : 'Overview')));
+      const shiftText = b.showFull ? `${b.shift} / ${b.total}` : `${b.schematicPct}% dock`;
+      return { mode, room, shiftText };
     }
-    cells.count = positions.length;
-    cells.instanceMatrix.needsUpdate = true;
-    cells.instanceColor.needsUpdate = true;
-    cellGlow.needsUpdate = true;
-    cells.computeBoundingSphere();
-    refreshWireframe();
-    find('amount').textContent = depth + ' / ' + SIDE;
-    fullButton.textContent = depth === SIDE ? 'Restore cutaway' : 'Show full cube';
-    updateModeStatus();
-    selectedRoom();
-  }
-
-  function updateThresholdBanner(hazard) {
-    if (!inRoom || !trapArmed || crossing || deathCam || !hazard.trapped) {
-      thresholdWarning.hidden = true;
-      return;
-    }
-    thresholdWarning.textContent = 'Threshold safe · ' + TRAP_NAMES[hazard.trapType] + ' armed ahead — walking in triggers trap';
-    thresholdWarning.hidden = false;
-  }
-
-  function placeEye(entryDir = null) {
-    const hazard = roomHazard(room);
-    if (entryDir) {
-      if (Math.abs(entryDir.y) >= 0.5) {
-        eye.position.set(0, FLOOR_EYE_Y, 2.1);
-      } else {
-        eye.position.copy(entryDir).multiplyScalar(-(INTERIOR_HALF - 3.4));
-        eye.position.y = FLOOR_EYE_Y;
-      }
-    } else if (hazard.trapped) {
-      eye.position.set(0, FLOOR_EYE_Y, INTERIOR_HALF - 1.75);
-    } else {
-      eye.position.set(0, FLOOR_EYE_Y, 2.1);
-      lastSafeRoom = [...room];
-    }
-    safeAnchor.copy(eye.position);
-    trapArmed = hazard.trapped;
-    updateThresholdBanner(hazard);
-  }
-
-  function cancelRoomStates() {
-    crossing = null;
-    doorClosing = null;
-    deathCam = null;
-    trapArmed = false;
-    thresholdWarning.hidden = true;
-    doorwayOverlay.hidden = true;
-    trapOverlay.hidden = true;
-    chamber.clearAdjacent();
-    chamber.resetAllDoors();
-    chamber.hideFallen();
-  }
-
-  function commitCrossing() {
-    const c = crossing;
-    crossing = null;
-    if (!roomHazard(room).trapped) lastSafeRoom = [...room];
-    room = c.nextRoom;
-    eye.position.sub(c.offset);
-    eye.rotation.setFromQuaternion(eye.quaternion, 'YXZ');
-    eye.rotation.z = 0;
-    chamber.clearAdjacent();
-    chamber.resetAllDoors();
-    const hazard = roomHazard(room);
-    safeAnchor.copy(eye.position);
-    trapArmed = hazard.trapped;
-    doorClosing = { hatchIndex: c.entryHatch, startTime: performance.now(), duration: DOOR_CLOSE_MS };
-    selectedRoom();
-    updateThresholdBanner(hazard);
-    updateGuide();
-  }
-
-  function triggerRoomTrap(now) {
-    const hazard = roomHazard(room);
-    trapArmed = false;
-    keys.clear();
-    thresholdWarning.hidden = true;
-    if (pointerLocked()) document.exitPointerLock();
-    chamber.showFallen(eye.position.x, eye.position.z, eye.rotation.y);
-    chamber.triggerTrap(now);
-    const triggerAxis = hazard.axes.find(a => a.primePower);
-    trapTitle.textContent = TRAP_NAMES[hazard.trapType] + ' triggered';
-    trapDetail.textContent = 'Room (' + room.join(', ') + ') · Code ' + triggerAxis.code
-      + ' (' + formatFactorization(triggerAxis) + ')';
-    trapReturn.textContent = lastSafeRoom && !roomHazard(lastSafeRoom).trapped
-      ? 'Return to safe room (' + lastSafeRoom.join(', ') + ')'
-      : 'Reset to threshold';
-    trapOverlay.hidden = false;
-    deathCam = {
-      startTime: now,
-      center: new T.Vector3(eye.position.x, -INTERIOR_HALF + 0.58, eye.position.z),
-      baseAngle: eye.rotation.y + Math.PI * 0.28
-    };
-    selectedRoom();
-    updateGuide();
-  }
-
-  function returnFromTrap() {
-    if (!deathCam) return;
-    cancelRoomStates();
-    if (lastSafeRoom) room = [...lastSafeRoom];
-    placeEye();
-    eye.rotation.set(0.08, 0, 0);
-    selectedRoom();
-    updateGuide();
-    draw();
-  }
-
-  function proceedCrossing() {
-    if (!crossing || crossing.stage !== 'inspect' || crossing.isVoid) return;
-    doorwayOverlay.hidden = true;
-    crossing.stage = 'enter';
-    crossing.startPos = eye.position.clone();
-    crossing.startQuat = eye.quaternion.clone();
-    crossing.startTime = performance.now();
-    crossing.duration = ENTER_MS;
-    updateGuide();
-    draw();
-  }
-
-  function abortCrossing() {
-    if (!crossing || (crossing.stage !== 'inspect' && crossing.stage !== 'open')) return;
-    doorwayOverlay.hidden = true;
-    crossing.stage = 'abort';
-    crossing.startPos = eye.position.clone();
-    crossing.startQuat = eye.quaternion.clone();
-    crossing.startTime = performance.now();
-    crossing.duration = ABORT_MS;
-    updateGuide();
-    draw();
-  }
-
-  function crossHatch(index) {
-    if (crossing || deathCam) return;
-    const next = neighbor(room, index);
-    const isVoid = !next;
-    const entryHatch = index ^ 1;
-    const targetCoord = next ?? room.map((v, i) => (i === Math.floor(index / 2) ? v + (index % 2 ? 1 : -1) : v));
-    const offset = new T.Vector3(...roomCenterFeet(targetCoord)).sub(new T.Vector3(...roomCenterFeet(room)));
-    const dir = offset.clone().normalize();
-    const nextCodes = next ? roomCodes(next) : ['---', '---', '---'];
-    const nextHazard = next ? roomHazard(next) : null;
-    const nextOpenStates = next ? [0, 1, 2, 3, 4, 5].map(i => neighbor(next, i) !== null) : null;
-
-    if (reducedMotion.matches || presentation) {
-      if (isVoid) return;
-      if (!roomHazard(room).trapped) lastSafeRoom = [...room];
-      room = next;
-      placeEye(dir);
-      if (Math.abs(dir.y) < 0.5) {
-        const lookProbe = eye.clone();
-        lookProbe.position.copy(eye.position);
-        lookProbe.lookAt(eye.position.clone().add(dir));
-        eye.rotation.setFromQuaternion(lookProbe.quaternion, 'YXZ');
-        eye.rotation.z = 0;
-      } else {
-        eye.rotation.set(0.08, 0, 0);
-      }
-      selectedRoom();
-      updateGuide();
-      return;
-    }
-
-    keys.clear();
-    if (pointerLocked()) document.exitPointerLock();
-    chamber.resetAllDoors();
-    chamber.setThresholdPlaque(index, nextCodes, !isVoid);
-    if (isVoid) chamber.stageShellVoid(index);
-    else chamber.stageAdjacent(next, offset, nextOpenStates, nextHazard.trapType);
-
-    const horizontal = Math.abs(dir.y) < 0.5;
-    const lookProbe = eye.clone();
-    const inspectProbe = eye.clone();
-    if (horizontal) {
-      lookProbe.position.set(0, 0, 0);
-      lookProbe.lookAt(dir);
-      const sill = dir.clone().multiplyScalar(INTERIOR_HALF - 1.35).setY(0.05);
-      const plaqueTarget = dir.clone().multiplyScalar(ROOM_HALF - 0.35).setY(-1.25);
-      inspectProbe.position.copy(sill);
-      inspectProbe.lookAt(plaqueTarget);
-    } else {
-      lookProbe.position.set(0, FLOOR_EYE_Y, 1.8);
-      lookProbe.lookAt(0, dir.y * INTERIOR_HALF, 0);
-      inspectProbe.position.set(0, dir.y > 0 ? -0.42 : FLOOR_EYE_Y - 0.35, 0.55);
-      inspectProbe.lookAt(0, dir.y * (ROOM_HALF - 0.14), -0.45);
-    }
-
-    crossing = {
-      stage: 'open',
-      isVoid,
-      nextRoom: next,
-      nextCodes,
-      hatchIndex: index,
-      entryHatch,
-      dir,
-      offset,
-      originPos: eye.position.clone(),
-      startPos: eye.position.clone(),
-      startQuat: eye.quaternion.clone(),
-      faceQuat: lookProbe.quaternion.clone(),
-      inspectQuat: inspectProbe.quaternion.clone(),
-      inspectEuler: new T.Euler().setFromQuaternion(inspectProbe.quaternion, 'YXZ'),
-      peekYaw: 0,
-      peekPitch: 0,
-      wheelAngle: 0,
-      openAngle: 0,
-      startTime: performance.now(),
-      duration: OPEN_MS
-    };
-    selectedRoom();
-    updateGuide();
-    draw();
-  }
-
-  function stepCrossing(time) {
-    const c = crossing;
-    if (c.stage === 'inspect') return;
-    const t = Math.min(1, (time - c.startTime) / c.duration);
-    const horizontal = Math.abs(c.dir.y) < 0.5;
-
-    if (c.stage === 'open') {
-      if (horizontal) {
-        const prePos = c.dir.clone().multiplyScalar(INTERIOR_HALF - 3.85).setY(-1.15);
-        const sillPos = c.dir.clone().multiplyScalar(INTERIOR_HALF - 1.35).setY(0.05);
-        if (t < 0.34) {
-          const s = T.MathUtils.smoothstep(t, 0, 0.34);
-          eye.position.lerpVectors(c.startPos, prePos, s);
-          eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
-          c.wheelAngle = s * Math.PI * 2.5;
-          c.openAngle = 0;
-        } else if (t < 0.68) {
-          const s = T.MathUtils.smoothstep(t, 0.34, 0.68);
-          eye.position.copy(prePos);
-          eye.quaternion.copy(c.faceQuat);
-          c.wheelAngle = Math.PI * 2.5;
-          c.openAngle = s * DOOR_OPEN_ANGLE;
-        } else {
-          const s = T.MathUtils.smoothstep(t, 0.68, 1.0);
-          c.wheelAngle = Math.PI * 2.5;
-          c.openAngle = DOOR_OPEN_ANGLE;
-          eye.position.lerpVectors(prePos, sillPos, s);
-          eye.quaternion.slerpQuaternions(c.faceQuat, c.inspectQuat, s);
-        }
-      } else {
-        const goingUp = c.dir.y > 0;
-        const prePos = new T.Vector3(0, FLOOR_EYE_Y, 1.8);
-        const centerPos = new T.Vector3(0, goingUp ? -0.42 : FLOOR_EYE_Y - 0.35, 0.55);
-        if (t < 0.34) {
-          const s = T.MathUtils.smoothstep(t, 0, 0.34);
-          eye.position.lerpVectors(c.startPos, prePos, s);
-          eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
-          c.wheelAngle = s * Math.PI * 2.5;
-          c.openAngle = 0;
-        } else if (t < 0.68) {
-          const s = T.MathUtils.smoothstep(t, 0.34, 0.68);
-          eye.position.copy(prePos);
-          eye.quaternion.copy(c.faceQuat);
-          c.wheelAngle = Math.PI * 2.5;
-          c.openAngle = s * DOOR_OPEN_ANGLE;
-        } else {
-          const s = T.MathUtils.smoothstep(t, 0.68, 1.0);
-          c.wheelAngle = Math.PI * 2.5;
-          c.openAngle = DOOR_OPEN_ANGLE;
-          eye.position.lerpVectors(prePos, centerPos, s);
-          eye.quaternion.slerpQuaternions(c.faceQuat, c.inspectQuat, s);
-        }
-      }
-      chamber.setDoorPose(c.hatchIndex, { wheelAngle: c.wheelAngle, openAngle: c.openAngle, visible: true });
-      if (t >= 1) {
-        c.stage = 'inspect';
-        doorwayTitle.textContent = c.isVoid
-          ? 'Outer edge ' + doors[c.hatchIndex].textContent + ' · 15.5 ft shell void'
-          : 'Hatch ' + doors[c.hatchIndex].textContent + ' · 1.5 ft crawlspace';
-        doorwayCodes.textContent = c.isVoid ? 'NO ADJACENT ROOM' : c.nextCodes.join('  ·  ');
-        doorwayEnter.hidden = c.isVoid;
-        doorwayOverlay.hidden = false;
-        updateGuide();
-      }
-      return;
-    }
-
-    if (c.stage === 'enter') {
-      // Phase 1 (0..0.42): Spin Door B's crawlspace wheel and swing Door B inward into Room B
-      if (t < 0.42) {
-        const s = T.MathUtils.smoothstep(t, 0, 0.42);
-        const doorBWheel = Math.min(1, s / 0.48) * Math.PI * 2.5;
-        const doorBOpen = T.MathUtils.smoothstep(s, 0.38, 1.0) * DOOR_OPEN_ANGLE;
-        chamber.setAdjacentDoorPose(c.entryHatch, { wheelAngle: doorBWheel, openAngle: doorBOpen });
-        eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
-        return;
-      }
-      chamber.setAdjacentDoorPose(c.entryHatch, { wheelAngle: Math.PI * 2.5, openAngle: DOOR_OPEN_ANGLE });
-
-      const moveT = (t - 0.42) / 0.58;
-      if (horizontal) {
-        const throughPos = c.dir.clone().multiplyScalar(ROOM_SIZE_FEET - INTERIOR_HALF + 2.6).setY(-0.22);
-        const landPos = c.dir.clone().multiplyScalar(ROOM_SIZE_FEET - INTERIOR_HALF + 3.4).setY(FLOOR_EYE_Y);
-        if (moveT < 0.72) {
-          const s = T.MathUtils.smoothstep(moveT, 0, 0.72);
-          eye.position.lerpVectors(c.startPos, throughPos, s);
-          eye.position.y += 0.14 * Math.sin(s * Math.PI * 2);
-          eye.quaternion.copy(c.faceQuat);
-        } else {
-          const s = T.MathUtils.smoothstep(moveT, 0.72, 1.0);
-          eye.position.lerpVectors(throughPos, landPos, s);
-          eye.quaternion.copy(c.faceQuat);
-        }
-      } else {
-        const goingUp = c.dir.y > 0;
-        const throughPos = new T.Vector3(0, c.dir.y * ROOM_SIZE_FEET + (goingUp ? -1.1 : -0.5), 0);
-        const landPos = new T.Vector3(0, c.dir.y * ROOM_SIZE_FEET + FLOOR_EYE_Y, 2.1);
-        const levelProbe = eye.clone();
-        levelProbe.position.copy(landPos);
-        levelProbe.lookAt(0, landPos.y + 0.2, -3);
-        const levelQuat = levelProbe.quaternion;
-        if (moveT < 0.72) {
-          const s = T.MathUtils.smoothstep(moveT, 0, 0.72);
-          eye.position.lerpVectors(c.startPos, throughPos, s);
-          eye.quaternion.slerpQuaternions(c.faceQuat, levelQuat, Math.max(0, (s - 0.35) / 0.65));
-        } else {
-          const s = T.MathUtils.smoothstep(moveT, 0.72, 1.0);
-          eye.position.lerpVectors(throughPos, landPos, s);
-          eye.quaternion.copy(levelQuat);
-        }
-      }
-      if (t >= 1) commitCrossing();
-      return;
-    }
-
-    if (c.stage === 'abort') {
-      const prePos = horizontal
-        ? c.dir.clone().multiplyScalar(INTERIOR_HALF - 3.85).setY(-1.15)
-        : new T.Vector3(0, FLOOR_EYE_Y, 1.8);
-      if (t < 0.36) {
-        const s = T.MathUtils.smoothstep(t, 0, 0.36);
-        eye.position.lerpVectors(c.startPos, prePos, s);
-        eye.quaternion.slerpQuaternions(c.startQuat, c.faceQuat, s);
-        chamber.setDoorPose(c.hatchIndex, { wheelAngle: Math.PI * 2.5, openAngle: DOOR_OPEN_ANGLE, visible: true });
-      } else if (t < 0.74) {
-        const s = T.MathUtils.smoothstep(t, 0.36, 0.74);
-        eye.position.copy(prePos);
-        eye.quaternion.copy(c.faceQuat);
-        chamber.setDoorPose(c.hatchIndex, { wheelAngle: Math.PI * 2.5, openAngle: (1 - s) * DOOR_OPEN_ANGLE, visible: true });
-      } else {
-        const s = T.MathUtils.smoothstep(t, 0.74, 1.0);
-        const settlePos = c.originPos.clone().setY(FLOOR_EYE_Y);
-        eye.position.lerpVectors(prePos, settlePos, s);
-        eye.quaternion.copy(c.faceQuat);
-        chamber.setDoorPose(c.hatchIndex, { wheelAngle: (1 - s) * Math.PI * 2.5, openAngle: 0, visible: true });
-      }
-      if (t >= 1) {
-        crossing = null;
-        chamber.clearAdjacent();
-        chamber.resetAllDoors();
-        eye.rotation.setFromQuaternion(eye.quaternion, 'YXZ');
-        eye.rotation.z = 0;
-        selectedRoom();
-        updateGuide();
-      }
-    }
-  }
+  });
 
   function draw() {
     if (!frame) frame = requestAnimationFrame(paint);
@@ -851,644 +412,752 @@ function start(T) {
   function paint(time) {
     frame = 0;
     if (inBridge) {
-      if (bridge.render(time, renderer)) draw();
+      const running = bridge.render(time, renderer);
+      debugHud.recordFrame(time);
+      if (running) draw();
       return;
     }
-    const renderedMotion = presentation && playFrame(time);
-    if (inRoom && !presentation) {
-      if (crossing) {
-        stepCrossing(time);
-      } else if (doorClosing) {
-        const s = Math.min(1, (time - doorClosing.startTime) / doorClosing.duration);
-        chamber.setDoorPose(doorClosing.hatchIndex, { openAngle: (1 - s) * DOOR_OPEN_ANGLE, wheelAngle: (1 - s) * Math.PI });
-        if (s >= 1) doorClosing = null;
-      } else if (deathCam) {
-        const elapsed = (time - deathCam.startTime) / 1000;
-        const radius = T.MathUtils.lerp(1.4, 4.5, Math.min(1, elapsed / 1.35));
-        const angle = deathCam.baseAngle + (reducedMotion.matches ? 0 : elapsed * 0.36);
-        const bound = INTERIOR_HALF - 0.95;
-        eye.position.set(
-          T.MathUtils.clamp(deathCam.center.x + Math.sin(angle) * radius, -bound, bound),
-          -INTERIOR_HALF + 3.1,
-          T.MathUtils.clamp(deathCam.center.z + Math.cos(angle) * radius, -bound, bound)
-        );
-        eye.lookAt(deathCam.center);
-      }
+    const renderedMotion = presentation.isActive() && presentation.playFrame(time);
+    const { moving, needsNextFrame } = firstPerson.stepFrame(time, previousTime);
+    if (replayPlaying && moving && ghostMode === 'follow') {
+      replayPlaying = false;
+      replayLastTime = -1;
+      syncRouteUi();
     }
-
-    const moving = !presentation && !crossing && !deathCam && inRoom && keys.size;
-    if (moving) {
-      const step = Math.min(time - (previousTime ?? time), 45) * WALK_SPEED_FEET_PER_SECOND / 1000;
-      forward.set(-Math.sin(eye.rotation.y), 0, -Math.cos(eye.rotation.y));
-      movement.set(0, 0, 0);
-      const forwardStep = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
-      const rightStep = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
-      movement.addScaledVector(forward, forwardStep);
-      movement.addScaledVector(forward.cross(worldUp), rightStep);
-      eye.position.addScaledVector(movement.normalize(), step);
-      const bounds = INTERIOR_HALF - WALL_CLEARANCE_FEET;
-      eye.position.x = T.MathUtils.clamp(eye.position.x, -bounds, bounds);
-      eye.position.z = T.MathUtils.clamp(eye.position.z, -bounds, bounds);
-      if (trapArmed && eye.position.distanceTo(safeAnchor) > 2.15) {
-        triggerRoomTrap(time);
+    if (replayPlaying && !inBridge && !presentation.isActive()) {
+      const dtSec = replayLastTime >= 0 ? Math.min(0.1, Math.max(0, (time - replayLastTime) / 1000)) : 0.01667;
+      replayLastTime = time;
+      const rooms = routeRecorder.getRooms();
+      const stepCount = Math.max(0, rooms.length - 1);
+      const res = stepReplayProgress(replayProgress, dtSec, stepCount, REPLAY_SPEEDS[replaySpeedIndex] * 1.25);
+      if (res.finished) {
+        replayPlaying = false;
+        replayLastTime = -1;
+      }
+      applyReplayAt(res.progress, { moveCamera: ghostMode === 'follow' });
+    } else {
+      replayLastTime = -1;
+      if (inRoom && ghostMode === 'race' && routeRecorder.getRooms().length >= 2) {
+        const rooms = routeRecorder.getRooms();
+        const timestamps = routeRecorder.getTimestamps();
+        const totalMs = timestamps.length > 1 ? Math.max(1, timestamps[timestamps.length - 1] - timestamps[0]) : 1;
+        const gSample = sampleGhostTimeline(rooms, timestamps, replayProgress * totalMs, ghostSampleScratch);
+        syncInRoomGhost(gSample);
+        syncGhostSplitUi(gSample, rooms.length);
       }
     }
     if (!renderedMotion) {
       if (inRoom) {
         chamber.update(time, { animateDust: !reducedMotion.matches });
+        const trapFx = (firstPerson.isDeathCam() || firstPerson.isEscaping()) ? firstPerson.getTrapFx() : null;
         renderScene(interior, eye, time, {
-          threshold: deathCam ? 0.80 : 0.88,
-          bloom: deathCam ? 0.30 : 0.14,
-          streak: deathCam ? 0.10 : 0.03,
-          chromatic: deathCam ? 0.0022 : 0.0011,
-          vignette: deathCam ? 0.48 : 0.44,
-          grain: reducedMotion.matches ? 0 : 0.024
+          threshold: trapFx ? trapFx.threshold : 0.88,
+          bloom: trapFx ? trapFx.bloom : 0.14,
+          streak: trapFx ? trapFx.streak : 0.03,
+          chromatic: trapFx ? trapFx.chromatic : 0.0011,
+          vignette: trapFx ? trapFx.vignette : 0.44,
+          grain: reducedMotion.matches ? 0 : 0.024,
+          phosphorMix: 0
         });
       } else {
-        if (!reducedMotion.matches) overviewDust.rotation.y = time * 0.00001;
-        renderScene(overview, orbit, time, { bloom: 0.38, streak: 0.12, chromatic: 0.0009, vignette: 0.24 });
+        if (!reducedMotion.matches) overview.overviewDust.rotation.y = time * 0.00001;
+        renderScene(overview.scene, overview.camera, time, {
+          bloom: 0.38, streak: 0.12, chromatic: 0.0009, vignette: 0.24
+        });
       }
     }
-    previousTime = moving ? time : undefined;
-    if (presentation || moving || (crossing && crossing.stage !== 'inspect') || doorClosing || (deathCam && !reducedMotion.matches)) draw();
+    const animateRoom = Boolean(inRoom && !inBridge && !reducedMotion.matches && !document.hidden);
+    previousTime = (needsNextFrame || animateRoom || replayPlaying) ? time : undefined;
+    debugHud.recordFrame(time);
+    if (presentation.isActive() || needsNextFrame || pipeline.isGlitching() || animateRoom || replayPlaying) draw();
   }
 
-  function updateModeStatus() {
-    const status = find('visible');
-    status.hidden = inRoom;
-    wireButton.hidden = inRoom;
-    hazardButton.hidden = inRoom;
-    status.textContent = format.format(cells.count) + ' / ' + format.format(CAPACITY) + ' rooms';
-  }
-
-  function updateGuide() {
-    const guide = find('guide');
-    if (!inRoom) {
-      guide.textContent = 'Drag to orbit. Scroll to zoom. Select a room to inspect its prime-power factorization.';
-    } else if (deathCam) {
-      guide.textContent = 'Trap triggered. Press R or click Return to safe room to continue.';
-    } else if (crossing?.stage === 'inspect') {
-      guide.textContent = crossing.isVoid
-        ? 'Peeking into the 15.5 ft outer shell void. Drag or use arrow keys to look around. Press Q to close.'
-        : 'Inspect stamped threshold numbers. Drag or use arrow keys to peek inside. Press E to enter or Q to close.';
-    } else if (crossing) {
-      guide.textContent = crossing.stage === 'abort'
-        ? 'Closing bulkhead hatch and stepping back…'
-        : 'Unlatching bulkhead hatch and traversing into adjacent chamber…';
-    } else if (pointerLocked()) {
-      guide.textContent = 'Mouse to look. WASD to walk. Click or press E to use a hatch. Esc releases the mouse.';
-    } else if (supportsLock && finePointer.matches && !lockBlocked) {
-      guide.textContent = 'Click the scene to capture the mouse. Drag or use arrow keys to look. WASD to walk. E uses the aimed hatch.';
-    } else {
-      guide.textContent = 'Drag or use arrow keys to look. WASD to walk. Click a hatch, or aim at one and press E.';
+  function setSettingsOpen(open) {
+    if (!settingsModal || !settingsToggle) return;
+    const wasOpen = !settingsModal.hidden;
+    if (open && !inspectorModal.hidden) setInspectorOpen(false);
+    settingsModal.hidden = !open;
+    settingsToggle.setAttribute('aria-expanded', String(open));
+    if (open && !wasOpen) {
+      firstPerson.releaseLock({ clearResume: true });
+      audio.click();
+    } else if (!open && wasOpen) {
+      audio.click();
     }
   }
 
-  function lockError() {
-    if (!lockRequest) return;
-    lockBlocked = lockRequest === 'gesture';
-    lockRequest = undefined;
-    updateGuide();
-  }
-
-  function requestLookLock(source) {
-    if (inBridge || presentation || crossing || deathCam || !inRoom || !supportsLock || lockBlocked || windowBlurred || !document.hasFocus() || document.pointerLockElement) return false;
-    if (!lockRequest) {
-      lockRequest = source;
-      try {
-        canvas.requestPointerLock()?.catch(lockError);
-      } catch {
-        lockError();
-      }
+  function setInspectorOpen(open) {
+    const wasOpen = !inspectorModal.hidden;
+    if (open && settingsModal && !settingsModal.hidden) setSettingsOpen(false);
+    inspectorModal.hidden = !open;
+    inspectorToggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      firstPerson.releaseLock({ clearResume: true });
+      audio.telemetryBurst();
+    } else if (wasOpen) {
+      audio.click();
     }
-    return true;
-  }
-
-  function rotateEye(yaw, pitch) {
-    if (crossing?.stage === 'inspect') {
-      crossing.peekYaw = T.MathUtils.clamp(crossing.peekYaw + yaw, -0.52, 0.52);
-      crossing.peekPitch = T.MathUtils.clamp(crossing.peekPitch + pitch, -0.45, 0.45);
-      eye.rotation.set(
-        T.MathUtils.clamp(crossing.inspectEuler.x + crossing.peekPitch, -1.52, 1.52),
-        crossing.inspectEuler.y + crossing.peekYaw,
-        0
-      );
-      return;
-    }
-    eye.rotation.y += yaw;
-    eye.rotation.x = T.MathUtils.clamp(eye.rotation.x + pitch, -1.57, 1.57);
   }
 
   function setBridgeMode(scope, autoplay = true) {
+    if (survivalMode && scope) return;
     inBridge = scope;
     const active = Boolean(scope);
-    if (active) cancelRoomStates();
+    if (active) {
+      replayPlaying = false;
+      replayLastTime = -1;
+      syncRouteUi();
+      firstPerson.cancelRoomStates();
+      if (shiftHud) shiftHud.hidden = true;
+      setInspectorOpen(false);
+      setSettingsOpen(false);
+    }
     root.classList.toggle('is-bridge', active);
-    document.querySelector('[data-survey-caption]').textContent = active ? 'Simulated shift cycle' : 'Starting configuration';
+    const surveyCaptionEl = document.querySelector('[data-survey-caption]');
+    if (surveyCaptionEl) surveyCaptionEl.textContent = active ? 'Simulated shift cycle' : 'Starting configuration';
     bridgeButton.setAttribute('aria-pressed', String(scope === 'bridge'));
     motionButton.setAttribute('aria-pressed', String(scope === 'lattice'));
-    for (const button of modes) button.setAttribute('aria-pressed',
-      String(!active && button.dataset.mode === (inRoom ? 'first-person' : 'overview')));
-    root.querySelector('.inspector').hidden = active;
+    for (const button of modes) {
+      button.setAttribute('aria-pressed', String(!active && button.dataset.mode === (inRoom ? 'first-person' : 'overview')));
+    }
     find('bridge-legend').hidden = !active;
     find('bridge-controls').hidden = !active;
-    canvas.setAttribute('aria-label', active ? (scope === 'lattice' ? 'Animated lattice, including the bridge' : 'Animated bridge circuit with 14 rail slots')
+    canvas.setAttribute('aria-label', active
+      ? (scope === 'lattice' ? 'Cinematic 24-hour megastructure simulation with interactive camera' : 'Interactive 4-stage Bridge docking and exit schematic')
       : inRoom ? 'First-person room with six hatches' : 'Interactive 26 by 26 by 26 room lattice');
     if (active) {
       drag = undefined;
-      keys.clear();
-      resumeLockOnFocus = false;
-      if (pointerLocked()) document.exitPointerLock();
+      firstPerson.keys.clear();
+      firstPerson.releaseLock({ clearResume: true });
+      audio.setEnvironment('overview');
       bridge.setScope(scope === 'lattice');
       if (autoplay) bridge.start();
     } else {
       bridge.pause();
+      audio.setEnvironment(inRoom ? 'chamber' : 'overview');
     }
+    syncTouchControlsUi();
     draw();
   }
 
   function setMode(active, pointerType) {
+    if (survivalMode && !active) return;
     inRoom = active;
-    keys.clear();
-    cancelRoomStates();
-    for (const button of modes) button.setAttribute('aria-pressed',
-      String(button.dataset.mode === (active ? 'first-person' : 'overview')));
+    firstPerson.keys.clear();
+    firstPerson.cancelRoomStates();
+    if (!active) chamber.hideGhost?.();
+    audio.setEnvironment(active ? 'chamber' : 'overview');
+    for (const button of modes) {
+      button.setAttribute('aria-pressed', String(button.dataset.mode === (active ? 'first-person' : 'overview')));
+    }
     find('cut').hidden = active;
     find('survey-overlay').hidden = active;
     find('hatches').hidden = !active;
     find('crosshair').hidden = !active;
+    if (!active && shiftHud) shiftHud.hidden = true;
     updateModeStatus();
     canvas.setAttribute('aria-label', active ? 'First-person room with six hatches' : 'Interactive 26 by 26 by 26 room lattice');
     if (active) {
-      placeEye();
+      firstPerson.placeEye();
       eye.rotation.set(.10, 0, 0);
-      lockBlocked = false;
+      firstPerson.setLockBlocked(false);
       selectedRoom();
-      if (pointerType === 'mouse' || (pointerType === 'keyboard' && finePointer.matches)) requestLookLock('gesture');
+      if (pointerType === 'mouse' || (pointerType === 'keyboard' && finePointer.matches)) {
+        firstPerson.requestLookLock('gesture');
+      }
     } else {
-      resumeLockOnFocus = false;
-      if (pointerLocked()) document.exitPointerLock();
+      firstPerson.releaseLock({ clearResume: true });
       const axis = currentAxis();
       depthControl.value = Math.max(Number(depthControl.value), room[axis]);
-      fillLattice();
+      overview.fillLattice();
+      syncRouteUi();
     }
     updateGuide();
+    syncTouchControlsUi();
     draw();
-  }
-
-  function startSurvey() {
-    presentation.elapsed = 0;
-    presentation.phase = 'survey';
-    readoutPhase.textContent = 'Exterior survey';
-    readoutRoom.hidden = true;
-    readoutMechanics.hidden = true;
-    readoutDecoder.hidden = true;
-    readoutSolve.hidden = true;
-    slotMarkers.visible = false;
-    solveMarkers.visible = false;
-    axisControls[2].checked = true;
-    depthControl.value = SIDE;
-    origin.set(0, 0, 0);
-    azimuth = .57;
-    elevation = .43;
-    zoom = 1;
-    updateOrbit();
-    if (inRoom) setMode(false);
-    else fillLattice();
-  }
-
-  function showDecodedSlots(time, still) {
-    if (presentation.phase !== 'decoder') {
-      presentation.phase = 'decoder';
-      presentation.decoderStep = -1;
-      readoutPhase.textContent = 'Hatch code · decoded positions';
-      readoutDecoder.hidden = false;
-      room = [...FILM_ROOM];
-      depthControl.value = Math.max(...exampleSlots.map(slot => slot[2]));
-      fillLattice();
-      refreshWireframe(true);
-      outline.visible = false;
-      slotMarkers.visible = true;
-      origin.set(0, 0, 0);
-      for (const {edges} of markers) origin.add(edges.position);
-      origin.divideScalar(markers.length);
-      azimuth = .57;
-      elevation = .43;
-      zoom = .21;
-      updateOrbit();
-    }
-    const step = still ? exampleSlots.length - 1 : Math.floor(time * exampleSlots.length / DECODE_MS);
-    if (step !== presentation.decoderStep) {
-      presentation.decoderStep = step;
-      for (const [index, {edges, fill}] of markers.entries()) {
-        const active = index === step % markers.length;
-        edges.material.opacity = active ? 1 : .48;
-        fill.visible = active;
-      }
-      const delta = step === 0 ? null : exampleSlots[step].map((value, axis) => value - exampleSlots[step - 1][axis]);
-      decoderDelta.textContent = delta
-        ? delta.map((value, axis) => 'Δ' + 'XYZ'[axis] + ' ' + (value > 0 ? '+' + value : String(value).replace('-', '−'))).join(' · ')
-        : 'Digit sums give the start';
-      for (const [rowIndex, row] of [...decoderSlots.children].entries()) {
-        if (rowIndex === step) row.setAttribute('aria-current', 'step');
-        else row.removeAttribute('aria-current');
-      }
-    }
-  }
-
-  function startApproach() {
-    presentation.phase = 'approach';
-    readoutDecoder.hidden = true;
-    slotMarkers.visible = false;
-    let candidate = sampleRoom(presentation.lastSample);
-    for (let attempt = 0; attempt < 24 && roomHazard(candidate).trapped; attempt++) {
-      candidate = sampleRoom(candidate);
-    }
-    room = candidate;
-    presentation.lastSample = room;
-    const {boundaryDepth, openHatches, centerOffsetFeet} = roomSurvey(room);
-    find('presentation-coordinate').textContent = 'Room (' + room.join(', ') + ')';
-    find('presentation-code').textContent = roomCodes(room).join(' / ');
-    find('presentation-depth').textContent = boundaryDepth === 0 ? 'At face' : boundaryDepth + (boundaryDepth === 1 ? ' room' : ' rooms');
-    find('presentation-hatches').textContent = openHatches + ' / 6';
-    find('presentation-offset').textContent = format.format(Math.round(centerOffsetFeet)) + ' ft';
-    readoutPhase.textContent = 'Approach to starting slot';
-    readoutRoom.hidden = false;
-    depthControl.value = room[2];
-    fillLattice();
-  }
-
-  function showSolveRun(time, still) {
-    if (presentation.phase !== 'solve') {
-      presentation.phase = 'solve';
-      presentation.solveStep = -1;
-      readoutPhase.textContent = 'Solving the Cube · safe route';
-      readoutRoom.hidden = true;
-      readoutMechanics.hidden = true;
-      readoutDecoder.hidden = true;
-      readoutSolve.hidden = false;
-      slotMarkers.visible = false;
-      solveMarkers.visible = true;
-      if (inRoom) setMode(false);
-      axisControls[2].checked = true;
-      depthControl.value = Math.max(...solvePath.map(p => p[2]));
-      fillLattice();
-      refreshWireframe(true);
-      outline.visible = false;
-      origin.copy(solveCentroid);
-      elevation = .44;
-      zoom = .26;
-    }
-    const orbitProgress = still ? 1 : time / SOLVE_MS;
-    azimuth = .52 + (still ? 0 : .42 * orbitProgress);
-    updateOrbit();
-    const travelProgress = still ? 1 : Math.min(1, time / SOLVE_TRAVEL_MS);
-    const step = still ? solveSteps.length - 1 : Math.min(solveSteps.length - 1, Math.floor(travelProgress * solveSteps.length));
-    if (step !== presentation.solveStep) {
-      presentation.solveStep = step;
-      const info = solveSteps[step];
-      room = info.isBridge ? [...BRIDGE_INNER_DOCK] : [...info.coord];
-      solveLineGeo.setDrawRange(0, Math.max(1, step + 1));
-      solveActiveCage.position.copy(solvePoints[step]);
-      solveActiveFill.position.copy(solvePoints[step]);
-      for (let i = 0; i < solveTrapBoxes.length; i++) {
-        const box = solveTrapBoxes[i];
-        const trapCoord = info.adjTraps[i];
-        box.edges.visible = Boolean(trapCoord);
-        box.fill.visible = Boolean(trapCoord);
-        if (trapCoord) {
-          box.edges.position.set(...roomCenterFeet(trapCoord));
-          box.fill.position.copy(box.edges.position);
-        }
-      }
-      find('solve-step').textContent = 'Step ' + (step + 1) + ' / ' + solveSteps.length + ' · (' + info.coord.join(', ') + ')' + (info.isBridge ? ' · Bridge' : '');
-      find('solve-codes').textContent = info.isBridge ? 'Exit bridge · Y = 27 shell gap' : info.codes.join(' / ');
-      find('solve-check').textContent = info.isBridge ? 'Safe · outer shell exit' : 'Composite · ' + info.factors;
-      find('solve-traps').textContent = info.isBridge
-        ? 'Bridge reached · exit ahead'
-        : (info.adjTraps.length
-          ? info.adjTraps.length + ' adjacent prime-power ' + (info.adjTraps.length === 1 ? 'hazard' : 'hazards')
-          : 'None on adjacent hatches');
-    }
-  }
-
-  function showMotionChapter(chapter, time, still) {
-    const state = presentation;
-    if (state.phase !== chapter.title) {
-      state.phase = chapter.title;
-      state.mechanicsKey = undefined;
-      readoutPhase.textContent = chapter.title;
-      readoutRoom.hidden = true;
-      readoutDecoder.hidden = true;
-      readoutSolve.hidden = true;
-      slotMarkers.visible = false;
-      solveMarkers.visible = false;
-      readoutMechanics.hidden = false;
-      find('presentation-shift-row').hidden = !chapter.showCount;
-      readoutSection.hidden = !chapter.section;
-      for (const row of readoutMechanics.querySelectorAll('[data-presentation-exit-row]')) {
-        row.hidden = Boolean(chapter.section);
-      }
-    }
-    const fraction = still ? 1 : Math.min(time / chapter.travel, 1);
-    const at = T.MathUtils.lerp(chapter.from, chapter.to, fraction);
-    let section;
-    if (chapter.section) {
-      const [insetX, insetY] = readoutInsets(stage.clientWidth);
-      section = {plane:chapter.section, right:insetX / stage.clientWidth, bottom:insetY / stage.clientHeight};
-    }
-    const {shift, elapsed, moving, scheduled, sectionScheduled, dockedExit} = bridge.present(
-      renderer, at, chapter.full, section, performance.now(),
-      { orbit: Boolean(chapter.orbit && !still), slideStart: chapter.slideStart, wireframe: Boolean(chapter.wireframe), focusExit: Boolean(chapter.focusExit) }
-    );
-    const key = shift + ':' + moving;
-    if (state.mechanicsKey !== key) {
-      state.mechanicsKey = key;
-      const clock = 'Simulated shift ' + shift + ' / ' + CYCLE_SHIFTS;
-      find('presentation-clock').textContent = chapter.section ? clock : clock + ' · ' + elapsed;
-      if (chapter.showCount) find('presentation-shifting').textContent = format.format(scheduled);
-      if (chapter.section) find('presentation-section-count').textContent = format.format(sectionScheduled);
-      find('presentation-docking').textContent = dockedExit ? 'Docked · ' + dockedExit.id : 'In transit';
-      find('presentation-latch').textContent = dockedExit ? 'Open · ' + dockedExit.id : 'Locked';
-    }
-    canvas.style.opacity = still ? '1' : String(Math.min(1, time / FADE_MS, (chapter.duration - time) / FADE_MS));
-  }
-
-  function playFrame(time) {
-    const state = presentation;
-    state.elapsed += Math.min(time - (state.previousTime ?? time), 100);
-    state.previousTime = time;
-    if (state.elapsed >= TOUR_END) startSurvey();
-
-    const still = reducedMotion.matches;
-    const elapsed = state.elapsed;
-    const decodeEnd = SURVEY_MS + DECODE_MS;
-    const exteriorEnd = decodeEnd + APPROACH_MS;
-    if (readoutProgress) readoutProgress.style.setProperty('--tour-progress', (elapsed / TOUR_END * 100).toFixed(2) + '%');
-    let opacity = 1;
-    if (elapsed < SURVEY_MS) {
-      if (readoutChapter) readoutChapter.textContent = '01 / 08';
-      const orbitProgress = still ? 0 : elapsed / SURVEY_MS;
-      azimuth = .57 + 2 * Math.PI * orbitProgress;
-      elevation = .43 + (still ? 0 : .08 * Math.sin(2 * Math.PI * orbitProgress));
-      updateOrbit();
-      if (!still) opacity = Math.min(1, elapsed / FADE_MS, (SURVEY_MS - elapsed) / FADE_MS);
-    } else if (elapsed < decodeEnd) {
-      if (readoutChapter) readoutChapter.textContent = '02 / 08';
-      const decoderTime = elapsed - SURVEY_MS;
-      showDecodedSlots(decoderTime, still);
-      if (!still) opacity = Math.min(1, decoderTime / FADE_MS, (decodeEnd - elapsed) / FADE_MS);
-    } else if (elapsed < exteriorEnd) {
-      if (readoutChapter) readoutChapter.textContent = '03 / 08';
-      if (state.phase !== 'approach') startApproach();
-      const progress = still ? 1 : T.MathUtils.smoothstep(elapsed, decodeEnd, exteriorEnd);
-      origin.set(...roomCenterFeet(room)).multiplyScalar(progress);
-      azimuth = .57 - .24 * progress;
-      elevation = .43 - .21 * progress;
-      zoom = Math.exp(Math.log(.055) * progress);
-      updateOrbit();
-      if (!still) opacity = Math.min(1, (elapsed - decodeEnd) / FADE_MS, (exteriorEnd - elapsed) / FADE_MS);
-    } else if (elapsed < INSPECTION_END) {
-      if (readoutChapter) readoutChapter.textContent = '04 / 08';
-      if (state.phase !== 'interior') {
-        state.phase = 'interior';
-        readoutPhase.textContent = 'Room inspection';
-        setMode(true);
-      }
-      if (!still) {
-        const progress = (elapsed - exteriorEnd) / INSPECT_MS;
-        const smooth = T.MathUtils.smoothstep(progress, 0, 1);
-        eye.rotation.y = .24 * Math.sin(Math.PI * smooth);
-        eye.rotation.x = .10 + .06 * Math.sin(2 * Math.PI * smooth);
-        eye.position.z = 2.3 - 1.6 * smooth;
-        opacity = Math.min(1, (elapsed - exteriorEnd) / FADE_MS, (INSPECTION_END - elapsed) / FADE_MS);
-      }
-    } else if (elapsed < SOLVE_END) {
-      if (readoutChapter) readoutChapter.textContent = '05 / 08';
-      const solveTime = elapsed - INSPECTION_END;
-      showSolveRun(solveTime, still);
-      if (!still) opacity = Math.min(1, solveTime / FADE_MS, (SOLVE_END - elapsed) / FADE_MS);
-    } else {
-      let remaining = elapsed - SOLVE_END;
-      for (const [index, chapter] of MOTION_CHAPTERS.entries()) {
-        if (remaining < chapter.duration) {
-          if (readoutChapter) readoutChapter.textContent = String(index + 6).padStart(2, '0') + ' / 08';
-          showMotionChapter(chapter, remaining, still);
-          return true;
-        }
-        remaining -= chapter.duration;
-      }
-    }
-    canvas.style.opacity = String(opacity);
-    return false;
-  }
-
-  function startPresentation(startAt = 0) {
-    presentation = {
-      elapsed:startAt,
-      lastSample:room,
-      prior: {
-        room, axis:currentAxis(), depth:depthControl.value, azimuth, elevation, zoom, inRoom,
-        eyePosition:eye.position.clone(), eyeRotation:eye.rotation.clone(),
-        motionScope:inBridge, motionPlaying:bridge.isPlaying()
-      }
-    };
-    if (inBridge) setBridgeMode('');
-    drag = undefined;
-    viewer.classList.add('is-presenting');
-    readout.hidden = false;
-    enterButton.disabled = true;
-    playButton.textContent = 'Stop presentation';
-    if (startAt === 0) startSurvey();
-    draw();
-  }
-
-  function stopPresentation() {
-    const prior = presentation.prior;
-    presentation = undefined;
-    viewer.classList.remove('is-presenting');
-    readout.hidden = true;
-    enterButton.disabled = false;
-    playButton.textContent = 'Play presentation';
-    canvas.style.removeProperty('opacity');
-    slotMarkers.visible = false;
-    solveMarkers.visible = false;
-    readoutSolve.hidden = true;
-    room = prior.room;
-    axisControls[prior.axis].checked = true;
-    depthControl.value = prior.depth;
-    origin.set(0, 0, 0);
-    ({azimuth, elevation, zoom} = prior);
-    updateOrbit();
-    setMode(prior.inRoom);
-    eye.position.copy(prior.eyePosition);
-    eye.rotation.copy(prior.eyeRotation);
-    depthControl.value = prior.depth;
-    fillLattice();
-    if (prior.motionScope) setBridgeMode(prior.motionScope, prior.motionPlaying);
   }
 
   function activateAt(point) {
-    if (crossing || deathCam) return;
-    const camera = inRoom ? eye : orbit;
+    if (firstPerson.isBusy()) return;
+    const camera = inRoom ? eye : overview.camera;
     camera.updateMatrixWorld();
     ray.setFromCamera(point, camera);
     if (inRoom) {
-      interior.updateMatrixWorld();
-      const hit = ray.intersectObjects(hatches, false)[0];
-      if (hit) crossHatch(hatches.indexOf(hit.object));
+      const hitIndex = firstPerson.pickHatch(ray);
+      if (hitIndex >= 0) firstPerson.interactWallHatch(hitIndex);
+      else if (firstPerson.hasOpenDoor()) firstPerson.interactOpenDoor();
     } else {
-      overview.updateMatrixWorld();
-      const hit = ray.intersectObject(cells, false)[0];
-      if (hit) {
-        room = [...positions[hit.instanceId]];
+      const picked = overview.pickRoom(ray);
+      if (picked) {
+        room = picked;
         selectedRoom();
+        setInspectorOpen(true);
       }
     }
   }
 
+  const activePointers = new Map();
+  let pinchDistance = 0;
+  let pinchCenter = null;
+
+  function pairDistance() {
+    const pts = [...activePointers.values()];
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+
+  function pairCenter() {
+    const pts = [...activePointers.values()];
+    if (pts.length < 2) return null;
+    return { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+  }
+
+  function clearPointer(pointerId) {
+    activePointers.delete(pointerId);
+    if (activePointers.size < 2) {
+      pinchDistance = 0;
+      pinchCenter = null;
+    }
+  }
+
+  canvas.addEventListener('contextmenu', event => {
+    if (!presentation.isActive() && !inRoom) event.preventDefault();
+  });
+  canvas.addEventListener('dblclick', () => {
+    if (presentation.isActive() || inRoom || firstPerson.isBusy()) return;
+    if (inBridge) {
+      bridge.resetCamera();
+    } else {
+      overview.recenter();
+      draw();
+    }
+  });
   canvas.addEventListener('pointerdown', event => {
-    if (inBridge || presentation || crossing || deathCam || pointerLocked() || drag || event.button !== 0) return;
-    drag = {id:event.pointerId, x:event.clientX, y:event.clientY, distance:0};
+    if (event.pointerType === 'touch') {
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (activePointers.size === 2) {
+        drag = undefined;
+        pinchDistance = pairDistance();
+        pinchCenter = pairCenter();
+        return;
+      }
+    }
+    const allowedButton = inRoom ? event.button === 0 : (event.button === 0 || event.button === 1 || event.button === 2);
+    if (presentation.isActive() || firstPerson.isBusy() || firstPerson.pointerLocked() || drag || !allowedButton) return;
+    if (event.button === 1) event.preventDefault();
+    drag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      distance: 0,
+      pan: !inRoom && (event.button === 1 || event.button === 2 || event.shiftKey)
+    };
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove', event => {
+    if (activePointers.has(event.pointerId)) {
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (activePointers.size === 2 && !presentation.isActive() && !inRoom && !firstPerson.isBusy()) {
+        const nextDist = pairDistance();
+        const nextCenter = pairCenter();
+        let updated = false;
+        if (pinchDistance > 0 && nextDist > 0) {
+          const ratio = nextDist / pinchDistance;
+          if (inBridge) bridge.zoomBy(1 / ratio);
+          else {
+            overview.zoomBy(1 / ratio);
+            updated = true;
+          }
+        }
+        if (pinchCenter && nextCenter) {
+          const pdx = nextCenter.x - pinchCenter.x;
+          const pdy = nextCenter.y - pinchCenter.y;
+          if (Math.abs(pdx) > 0.25 || Math.abs(pdy) > 0.25) {
+            if (inBridge) bridge.panBy(pdx, pdy, stage.clientHeight);
+            else {
+              overview.panOrbit(pdx, pdy);
+              updated = true;
+            }
+          }
+        }
+        if (updated) draw();
+        pinchDistance = nextDist;
+        pinchCenter = nextCenter;
+        return;
+      }
+    }
     if (drag?.id !== event.pointerId) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
-    Object.assign(drag, {x:event.clientX, y:event.clientY, distance:drag.distance + Math.hypot(dx, dy)});
+    Object.assign(drag, { x: event.clientX, y: event.clientY, distance: drag.distance + Math.hypot(dx, dy) });
     if (drag.distance < 4) return;
+    if (drag.pan) {
+      if (inBridge) {
+        bridge.panBy(dx, dy, stage.clientHeight);
+      } else {
+        overview.panOrbit(dx, dy);
+        draw();
+      }
+      return;
+    }
+    if (inBridge) {
+      bridge.orbitBy(-dx * .008, dy * .008);
+      return;
+    }
     if (inRoom) {
-      if ((!crossing || crossing.stage === 'inspect') && !deathCam) rotateEye(-dx * .006, -dy * .006);
+      if ((!firstPerson.isCrossing() || firstPerson.getCrossingStage() === 'inspect') && !firstPerson.isDeathCam()) {
+        firstPerson.rotateEye(-dx * .006, -dy * .006);
+      }
     } else {
-      azimuth -= dx * .009;
-      elevation = T.MathUtils.clamp(elevation + dy * .009, -1.48, 1.48);
-      updateOrbit();
+      overview.orbitBy(-dx * .009, dy * .009);
     }
     draw();
   });
   canvas.addEventListener('mousemove', event => {
-    if (inBridge || presentation || crossing || deathCam || !inRoom || !pointerLocked()) return;
-    rotateEye(-event.movementX * .0025, -event.movementY * .0025);
+    if (inBridge || presentation.isActive() || firstPerson.isBusy() || !inRoom || !firstPerson.pointerLocked()) return;
+    if (ignoreNextLockedMouseMove) {
+      ignoreNextLockedMouseMove = false;
+      return;
+    }
+    if (performance.now() - lockAcquiredAt < 160 || Math.abs(event.movementX) > 180 || Math.abs(event.movementY) > 180) return;
+    firstPerson.queueMouseDelta(-event.movementX * .0025, -event.movementY * .0025);
     draw();
   });
-
   canvas.addEventListener('pointerup', event => {
-    if (inBridge || presentation || crossing || deathCam) return;
-    if (pointerLocked()) {
+    clearPointer(event.pointerId);
+    if (firstPerson.isBusy()) return;
+    if (presentation.isActive() || inBridge) {
+      if (drag?.id === event.pointerId) {
+        const clicked = (inBridge ? !drag.pan && event.button === 0 : true) && drag.distance < 4;
+        drag = undefined;
+        if (clicked && viewer.classList.contains('is-fullscreen')) {
+          viewer.dispatchEvent(new CustomEvent('cube-fullscreen-tap'));
+        }
+      }
+      return;
+    }
+    if (firstPerson.pointerLocked()) {
       if (event.button === 0 && inRoom) activateAt(pointer.set(0, 0));
       return;
     }
     if (drag?.id !== event.pointerId) return;
-    const clicked = drag.distance < 4;
+    const clicked = !drag.pan && event.button === 0 && drag.distance < 4;
     drag = undefined;
-    if (clicked && !(event.pointerType === 'mouse' && requestLookLock('gesture'))) {
+    if (clicked && viewer.classList.contains('is-fullscreen') && viewer.classList.contains('is-hud-hidden')) {
+      viewer.dispatchEvent(new CustomEvent('cube-fullscreen-tap'));
+      return;
+    }
+    if (clicked && !(event.pointerType === 'mouse' && firstPerson.requestLookLock('gesture'))) {
       const rect = canvas.getBoundingClientRect();
       pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
       activateAt(pointer);
     }
   });
-  canvas.addEventListener('lostpointercapture', () => { drag = undefined; });
+  canvas.addEventListener('pointercancel', event => {
+    clearPointer(event.pointerId);
+    if (drag?.id === event.pointerId) drag = undefined;
+  });
+  canvas.addEventListener('click', () => {
+    if (presentation.isActive() && viewer.classList.contains('is-fullscreen')) {
+      viewer.dispatchEvent(new CustomEvent('cube-fullscreen-tap'));
+    }
+  });
+  canvas.addEventListener('lostpointercapture', event => {
+    clearPointer(event.pointerId);
+    drag = undefined;
+  });
   canvas.addEventListener('wheel', event => {
-    if (inBridge || presentation || inRoom || event.ctrlKey || event.metaKey) return;
+    if (presentation.isActive() || inRoom || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    zoom = T.MathUtils.clamp(zoom * Math.exp(event.deltaY * .001), .35, 2);
-    updateOrbit();
+    if (inBridge) {
+      bridge.zoomBy(Math.exp(event.deltaY * .001));
+      return;
+    }
+    overview.zoomBy(Math.exp(event.deltaY * .001));
     draw();
-  }, {passive:false});
+  }, { passive: false });
 
   const walkKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
-  const lookKeys = {ArrowLeft:[.1, 0], ArrowRight:[-.1, 0], ArrowUp:[0, .1], ArrowDown:[0, -.1]};
+  const lookKeys = { ArrowLeft: [.1, 0], ArrowRight: [-.1, 0], ArrowUp: [0, .1], ArrowDown: [0, -.1] };
+  const panKeyDeltas = {
+    ArrowLeft: [36, 0], KeyA: [36, 0],
+    ArrowRight: [-36, 0], KeyD: [-36, 0],
+    ArrowUp: [0, 36], KeyW: [0, 36],
+    ArrowDown: [0, -36], KeyS: [0, -36]
+  };
   document.addEventListener('keydown', event => {
-    if (inBridge) return;
-    if (presentation) {
+    if (!event.target.matches('input, select, textarea, [contenteditable]') &&
+        !event.metaKey && !event.ctrlKey && !event.altKey &&
+        event.code === 'Backquote' && !event.repeat) {
+      event.preventDefault();
+      if (debugHud.toggle()) draw();
+      return;
+    }
+    if (presentation.isActive()) {
       if (event.key === 'Escape') {
         event.preventDefault();
-        stopPresentation();
-        playButton.focus({preventScroll:true});
+        presentation.stop();
+        playButton.focus({ preventScroll: true });
       }
       return;
     }
-    if (event.key === 'Escape' && pointerLocked()) {
-      resumeLockOnFocus = false;
+    if (event.key === 'Escape' && settingsModal && !settingsModal.hidden) {
       event.preventDefault();
-      document.exitPointerLock();
+      setSettingsOpen(false);
+      settingsToggle?.focus({ preventScroll: true });
       return;
     }
-    if (!inRoom || event.target.matches('input, select, textarea, [contenteditable]') ||
+    if (event.key === 'Escape' && !inspectorModal.hidden) {
+      event.preventDefault();
+      setInspectorOpen(false);
+      inspectorToggle.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key === 'Escape' && scratchpad.isOpen()) {
+      event.preventDefault();
+      scratchpad.setOpen(false);
+      find('scratchpad-toggle')?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key === 'Escape' && firstPerson.pointerLocked()) {
+      event.preventDefault();
+      firstPerson.releaseLock({ clearResume: true });
+      return;
+    }
+    if (event.target.matches('input, select, textarea, [contenteditable]') ||
         (event.target !== document.body && !root.contains(event.target)) ||
-        event.metaKey || event.ctrlKey || event.altKey) return;
-    if (deathCam) {
+        event.metaKey || event.ctrlKey) return;
+    if (!event.altKey && event.code === 'KeyN' && !event.repeat && !inBridge) {
+      event.preventDefault();
+      scratchpad.toggle();
+      draw();
+      return;
+    }
+    if (event.code === 'AltLeft' || event.code === 'AltRight') {
+      if (inRoom && !inBridge) {
+        firstPerson.keys.add(event.code);
+        event.preventDefault();
+        draw();
+      }
+      return;
+    }
+    if (event.altKey) return;
+    if (inBridge || !inRoom) {
+      if (event.code === 'KeyR' && !event.repeat) {
+        event.preventDefault();
+        if (inBridge) {
+          bridge.resetCamera();
+        } else {
+          overview.recenter();
+          draw();
+        }
+        return;
+      }
+      const delta = panKeyDeltas[event.code];
+      if (delta) {
+        event.preventDefault();
+        if (inBridge) bridge.panBy(delta[0], delta[1], stage.clientHeight);
+        else {
+          overview.panOrbit(delta[0], delta[1]);
+          draw();
+        }
+      }
+      return;
+    }
+    if (firstPerson.isDeathCam() || firstPerson.isVoidFallen()) {
       if ((event.code === 'KeyR' || event.code === 'Enter') && !event.repeat) {
         event.preventDefault();
-        returnFromTrap();
+        firstPerson.returnFromTrap();
       }
       return;
     }
-    if (crossing) {
-      if (crossing.stage === 'inspect') {
+    if (firstPerson.isCrossing()) {
+      const stageName = firstPerson.getCrossingStage();
+      if (stageName === 'inspect') {
         if (lookKeys[event.code]) {
           const [yaw, pitch] = lookKeys[event.code];
-          rotateEye(yaw, pitch);
+          firstPerson.rotateEye(yaw, pitch);
+        } else if (event.code === 'KeyA' || event.code === 'KeyD') {
+          firstPerson.keys.add(event.code);
         } else if ((event.code === 'KeyE' || event.code === 'Enter') && !event.repeat) {
-          proceedCrossing();
+          firstPerson.proceedCrossing();
         } else if ((event.code === 'KeyQ' || event.code === 'Escape' || event.code === 'Backspace') && !event.repeat) {
-          abortCrossing();
+          firstPerson.abortCrossing();
         } else {
           return;
         }
         event.preventDefault();
         draw();
-      } else if (crossing.stage === 'open' && (event.code === 'Escape' || event.code === 'KeyQ') && !event.repeat) {
-        abortCrossing();
+      } else if (stageName === 'open' && (event.code === 'Escape' || event.code === 'KeyQ') && !event.repeat) {
+        firstPerson.abortCrossing();
         event.preventDefault();
-      } else if (crossing.stage === 'enter' && walkKeys.includes(event.code)) {
-        keys.add(event.code);
+      } else if (stageName === 'enter' && walkKeys.includes(event.code)) {
+        firstPerson.keys.add(event.code);
       }
       return;
     }
-    if (walkKeys.includes(event.code)) {
-      keys.add(event.code);
+    if (event.code === 'KeyQ' && !event.repeat && firstPerson.isClimbing?.()) {
+      firstPerson.dismountClimb?.();
+      event.preventDefault();
+      draw();
+      return;
+    }
+    if (walkKeys.includes(event.code) || event.code === 'ShiftLeft' || event.code === 'ShiftRight'
+        || event.code === 'KeyQ' || event.code === 'KeyV') {
+      firstPerson.keys.add(event.code);
+    } else if (event.code === 'Space') {
+      firstPerson.keys.add('Space');
+      if (!event.repeat) firstPerson.onClimbKeyDown?.();
+    } else if (event.code === 'KeyC') {
+      if (!event.repeat) firstPerson.onPostureKeyDown(performance.now());
     } else if (lookKeys[event.code]) {
       const [yaw, pitch] = lookKeys[event.code];
-      rotateEye(yaw, pitch);
+      firstPerson.rotateEye(yaw, pitch);
     } else if (event.code === 'KeyE' && !event.repeat) {
       activateAt(pointer.set(0, 0));
+    } else if (event.code === 'KeyF' && !event.repeat) {
+      firstPerson.throwBoot();
+    } else if (event.code === 'KeyG' && !event.repeat) {
+      firstPerson.throwWarmProbe?.();
+    } else if (event.code === 'KeyM' && !event.repeat && !firstPerson.isBusy()) {
+      eye.updateMatrixWorld();
+      ray.setFromCamera(pointer.set(0, 0), eye);
+      let hatchIndex = firstPerson.pickHatch(ray);
+      if (hatchIndex < 0) hatchIndex = firstPerson.getOpenDoorHatchIndex?.() ?? -1;
+      if (hatchIndex >= 0) {
+        const nextMark = chalkStore.cycle(room, hatchIndex);
+        chamber.setHatchChalkMark?.(hatchIndex, nextMark);
+        audio.click();
+        firstPerson.showTransientNotice?.('Hatch chalk: ' + (nextMark ?? 'CLEAR'));
+      }
     } else {
       return;
     }
     event.preventDefault();
     draw();
   });
-  document.addEventListener('keyup', event => keys.delete(event.code));
-  function restoreLookLock() {
-    if (!resumeLockOnFocus || windowBlurred || lockRequest || pointerLocked()) return;
-    resumeLockOnFocus = false;
-    requestLookLock('focus');
-  }
+  document.addEventListener('keyup', event => {
+    firstPerson.keys.delete(event.code);
+    if (event.code === 'KeyC') {
+      firstPerson.onPostureKeyUp(performance.now());
+      draw();
+    }
+  });
+  window.addEventListener('gamepadconnected', () => {
+    if (inRoom) draw();
+  });
 
   document.addEventListener('pointerlockchange', () => {
-    lockRequest = undefined;
+    firstPerson.clearLockRequest();
     drag = undefined;
-    keys.clear();
-    if (pointerLocked() && (inBridge || !inRoom || windowBlurred || !document.hasFocus())) document.exitPointerLock();
-    restoreLookLock();
+    firstPerson.keys.clear();
+    if (firstPerson.pointerLocked()) {
+      lockAcquiredAt = performance.now();
+      ignoreNextLockedMouseMove = true;
+    } else {
+      ignoreNextLockedMouseMove = false;
+    }
+    if (firstPerson.pointerLocked() && (inBridge || !inRoom || firstPerson.isDeathCam() || firstPerson.isEscaping() || firstPerson.isVoidFallen() || firstPerson.isWindowBlurred() || !document.hasFocus())) {
+      document.exitPointerLock();
+    }
+    firstPerson.restoreLookLock();
     updateGuide();
   });
-  document.addEventListener('pointerlockerror', lockError);
+  document.addEventListener('pointerlockerror', firstPerson.lockError);
   finePointer.addEventListener('change', updateGuide);
   window.addEventListener('blur', () => {
-    windowBlurred = true;
-    keys.clear();
-    if (pointerLocked()) {
-      resumeLockOnFocus = inRoom;
+    firstPerson.setWindowBlurred(true);
+    firstPerson.keys.clear();
+    if (firstPerson.pointerLocked()) {
+      firstPerson.setResumeLockOnFocus(inRoom);
       document.exitPointerLock();
     }
   });
   window.addEventListener('focus', () => {
-    windowBlurred = false;
-    restoreLookLock();
+    firstPerson.setWindowBlurred(false);
+    firstPerson.restoreLookLock();
   });
+
+  function setSurvivalMode(active) {
+    survivalMode = Boolean(active);
+    if (survivalToggle) {
+      survivalToggle.setAttribute('aria-pressed', String(survivalMode));
+      survivalToggle.textContent = survivalMode ? 'Survival: On' : 'Survival';
+    }
+    viewer.classList.toggle('is-survival', survivalMode);
+    if (modes[0]) modes[0].disabled = survivalMode;
+    bridgeButton.disabled = survivalMode;
+    motionButton.disabled = survivalMode;
+    hazardButton.disabled = survivalMode;
+    playButton.disabled = survivalMode;
+    if (survivalMode) {
+      if (presentation.isActive()) presentation.stop();
+      if (inBridge) setBridgeMode('');
+      if (hazardScan) {
+        hazardScan = false;
+        hazardButton.setAttribute('aria-pressed', 'false');
+        overview.fillLattice();
+      }
+      if (!inRoom) setMode(true);
+      setSettingsOpen(false);
+      firstPerson.resetBoots?.();
+      firstPerson.clearTrapAftermath?.();
+      routeRecorder.reset(room);
+      overview.setCustomRoute(routeRecorder.getRooms());
+      syncRouteUi();
+    }
+    runTelemetry.reset({ startMs: performance.now(), survival: survivalMode });
+    syncTrapSandboxUi();
+    selectedRoom();
+    firstPerson.refreshThresholdBanner?.();
+    audio.click();
+    draw();
+  }
+
+  function cycleIronmanMode() {
+    ironmanMode = ironmanMode === 'off' ? 'film' : (ironmanMode === 'film' ? 'random' : 'off');
+    if (ironmanToggle) {
+      const enabled = ironmanMode !== 'off';
+      ironmanToggle.setAttribute('aria-pressed', String(enabled));
+      ironmanToggle.textContent = ironmanMode === 'film'
+        ? 'Ironman: (13,19,16)'
+        : (ironmanMode === 'random' ? 'Ironman: Random' : 'Ironman');
+    }
+    syncTrapSandboxUi();
+    audio.click();
+  }
+
+  function syncTrapSandboxUi() {
+    const blocked = Boolean(survivalMode || ironmanMode !== 'off');
+    if (sandboxSelect) sandboxSelect.disabled = blocked;
+    if (sandboxEnter) sandboxEnter.disabled = blocked;
+    if (sandboxTrigger) sandboxTrigger.disabled = blocked;
+    if (sandboxNote) sandboxNote.hidden = !blocked;
+  }
+
+  function resetTouchStick() {
+    activeTouchStickId = null;
+    firstPerson.setTouchMove?.(0, 0);
+    if (touchKnob) touchKnob.style.transform = '';
+  }
+
+  function syncTouchControlsUi() {
+    if (touchToggle) {
+      const label = touchControlsPref === 'on' ? 'On' : (touchControlsPref === 'off' ? 'Off' : 'Auto');
+      touchToggle.textContent = `Touch HUD: ${label}`;
+      touchToggle.setAttribute('aria-pressed', String(touchControlsPref === 'on'));
+    }
+    if (!touchControls) return;
+    const allowedPref = touchControlsPref === 'on' || (touchControlsPref === 'auto' && coarsePointer.matches);
+    const show = Boolean(
+      allowedPref
+      && inRoom
+      && !inBridge
+      && !presentation.isActive()
+      && !firstPerson.isDeathCam()
+      && !firstPerson.isEscaping()
+      && !firstPerson.isVoidFallen()
+    );
+    touchControls.hidden = !show;
+    if (!show) resetTouchStick();
+  }
+
+  function updateTouchStickFromEvent(event) {
+    if (!touchStick) return;
+    const rect = touchStick.getBoundingClientRect();
+    const maxRadius = Math.max(20, rect.width * 0.42);
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    computeThumbstickAxes(dx, dy, maxRadius, 0.16, touchAxesScratch);
+    if (touchKnob) {
+      touchKnob.style.transform = `translate(${touchAxesScratch.knobX.toFixed(1)}px, ${touchAxesScratch.knobY.toFixed(1)}px)`;
+    }
+    firstPerson.setTouchMove?.(touchAxesScratch.x, touchAxesScratch.y);
+  }
+
+  function syncExitModeUi() {
+    if (!exitModeToggle) return;
+    const canon = getExitMode() === 'canon';
+    exitModeToggle.setAttribute('aria-pressed', String(canon));
+    exitModeToggle.textContent = canon ? 'Exits: Canon 1-Exit' : 'Exits: 6-Exit Patrol';
+  }
+
+  function toggleExitMode() {
+    const next = getExitMode() === 'canon' ? 'patrol' : 'canon';
+    setExitMode(next);
+    overview.setExitMode?.(next);
+    bridge.setExitMode?.(next);
+    selectedRoom();
+    firstPerson.refreshThresholdBanner?.();
+    syncExitModeUi();
+    audio.click();
+    draw();
+  }
+
+  function syncSeedUi() {
+    const activeSeed = getCubeSeed();
+    if (seedInput) seedInput.value = activeSeed ?? '';
+    if (seedReset) seedReset.disabled = !activeSeed;
+    if (seedStatus) {
+      if (activeSeed) {
+        const spawn = seededSpawnRoom(activeSeed);
+        seedStatus.textContent = `Active seed: ${activeSeed} · Spawn (${spawn.join(', ')})`;
+        seedStatus.hidden = false;
+      } else {
+        seedStatus.textContent = '';
+        seedStatus.hidden = true;
+      }
+    }
+  }
+
+  function applyCubeSeed(rawSeed) {
+    const activeSeed = setCubeSeed(rawSeed);
+    room = seededSpawnRoom();
+    routeRecorder.reset(room);
+    chalkStore.clear();
+    syncRoomChalkMarks();
+    firstPerson.cancelRoomStates();
+    firstPerson.resetBoots?.();
+    firstPerson.clearTrapAftermath?.();
+    runTelemetry.reset({ startMs: performance.now(), survival: survivalMode });
+    overview.rebuildSolvePath?.();
+    overview.setCustomRoute(routeRecorder.getRooms());
+    overview.fillLattice();
+    selectedRoom();
+    syncRouteUi();
+    syncSeedUi();
+    try {
+      const nextUrl = new URL(location.href);
+      if (activeSeed) nextUrl.searchParams.set('seed', activeSeed);
+      else nextUrl.searchParams.delete('seed');
+      history.replaceState(null, '', nextUrl.toString());
+    } catch {}
+    if (inRoom) {
+      firstPerson.placeEye();
+      eye.rotation.set(0.10, 0, 0);
+      firstPerson.refreshThresholdBanner?.();
+    }
+    audio.click();
+    draw();
+  }
+
+  function launchTrapSandbox(triggerNow = false) {
+    if (survivalMode || ironmanMode !== 'off' || !sandboxSelect) return;
+    const target = findTrapRoom(sandboxSelect.value, room);
+    if (!target) return;
+    if (presentation.isActive()) presentation.stop();
+    if (inBridge) setBridgeMode('');
+    setSettingsOpen(false);
+    setInspectorOpen(false);
+    room = [...target];
+    setMode(true, triggerNow ? undefined : 'keyboard');
+    if (triggerNow) {
+      firstPerson.triggerActiveTrap?.(performance.now());
+    }
+    stage.scrollIntoView({ block: 'nearest' });
+    draw();
+  }
+
   for (const button of modes) {
     button.addEventListener('click', event => {
       const active = button.dataset.mode === 'first-person';
@@ -1498,44 +1167,404 @@ function start(T) {
   }
   bridgeButton.addEventListener('click', () => setBridgeMode(inBridge === 'bridge' ? '' : 'bridge'));
   motionButton.addEventListener('click', () => setBridgeMode(inBridge === 'lattice' ? '' : 'lattice'));
-  enterButton.addEventListener('click', event => {
-    setMode(!inRoom, event.pointerType || 'keyboard');
-    modes[Number(inRoom)].focus({preventScroll:true});
-    stage.scrollIntoView({block:'nearest'});
+  settingsToggle?.addEventListener('click', () => setSettingsOpen(Boolean(settingsModal?.hidden)));
+  settingsClose?.addEventListener('click', () => {
+    setSettingsOpen(false);
+    settingsToggle?.focus({ preventScroll: true });
   });
-  for (const input of axisControls) input.addEventListener('change', fillLattice);
+  settingsModal?.addEventListener('click', event => {
+    if (event.target === settingsModal) setSettingsOpen(false);
+  });
+  find('fullscreen')?.addEventListener('click', () => setSettingsOpen(false));
+  inspectorToggle.addEventListener('click', () => setInspectorOpen(inspectorModal.hidden));
+  inspectorClose.addEventListener('click', () => {
+    setInspectorOpen(false);
+    inspectorToggle.focus({ preventScroll: true });
+  });
+  inspectorModal.addEventListener('click', event => {
+    if (event.target === inspectorModal) setInspectorOpen(false);
+  });
+  enterButton.addEventListener('click', event => {
+    setInspectorOpen(false);
+    setMode(!inRoom, event.pointerType || 'keyboard');
+    modes[Number(inRoom)].focus({ preventScroll: true });
+    stage.scrollIntoView({ block: 'nearest' });
+  });
+  quickEnterButton?.addEventListener('click', event => {
+    if (survivalMode || inRoom) return;
+    setInspectorOpen(false);
+    setSettingsOpen(false);
+    setMode(true, event.pointerType || 'keyboard');
+    modes[1].focus({ preventScroll: true });
+    stage.scrollIntoView({ block: 'nearest' });
+  });
+  for (const input of axisControls) {
+    input.addEventListener('change', () => {
+      audio.click();
+      if (Number(depthControl.value) < SIDE) {
+        const targetDepth = room[currentAxis()];
+        depthControl.value = targetDepth;
+        if (targetDepth !== SIDE) lastCut = targetDepth;
+      }
+      overview.fillLattice();
+      syncRouteUi();
+    });
+  }
   depthControl.addEventListener('input', () => {
     if (Number(depthControl.value) !== SIDE) lastCut = Number(depthControl.value);
-    fillLattice();
+    overview.fillLattice();
+    syncRouteUi();
   });
   fullButton.addEventListener('click', () => {
+    audio.click();
     depthControl.value = Number(depthControl.value) === SIDE ? lastCut : SIDE;
-    fillLattice();
+    overview.fillLattice();
+    syncRouteUi();
   });
   for (const [index, button] of doors.entries()) {
     button.addEventListener('click', event => {
       if (event.detail > 0) button.blur();
-      crossHatch(index);
+      firstPerson.crossHatch(index);
     });
   }
-
   wireButton.addEventListener('click', () => {
     wireframe = !wireframe;
     wireButton.setAttribute('aria-pressed', String(wireframe));
-    refreshWireframe();
+    audio.click();
+    overview.refreshWireframe();
     draw();
   });
   hazardButton.addEventListener('click', () => {
+    if (survivalMode) return;
     hazardScan = !hazardScan;
     hazardButton.setAttribute('aria-pressed', String(hazardScan));
-    fillLattice();
+    audio.click();
+    overview.fillLattice();
+    syncRouteUi();
   });
-  trapReturn.addEventListener('click', returnFromTrap);
-  doorwayEnter.addEventListener('click', proceedCrossing);
-  doorwayAbort.addEventListener('click', abortCrossing);
+  trapReturn.addEventListener('click', firstPerson.returnFromTrap);
+  escapeShare?.addEventListener('click', () => {
+    if (!lastEscapeShareUrl) return;
+    try { history.replaceState(null, '', lastEscapeShareUrl); } catch {}
+    navigator.clipboard?.writeText(lastEscapeShareUrl).catch(() => {});
+    audio.click();
+    escapeShare.textContent = 'Copied ?route= link';
+    clearTimeout(escapeShareTimer);
+    escapeShareTimer = setTimeout(() => {
+      escapeShare.textContent = 'Copy ?route= link';
+    }, 1800);
+  });
+  escapeReturn.addEventListener('click', () => {
+    firstPerson.cancelRoomStates();
+    room = seededSpawnRoom();
+    firstPerson.resetBoots?.();
+    firstPerson.clearTrapAftermath?.();
+    chalkStore.clear();
+    syncRoomChalkMarks();
+    runTelemetry.reset({ startMs: performance.now(), survival: survivalMode });
+    routeRecorder.reset(room);
+    overview.setCustomRoute(routeRecorder.getRooms());
+    syncRouteUi();
+    firstPerson.placeEye();
+    eye.rotation.set(0.08, 0, 0);
+    selectedRoom();
+    updateGuide();
+    syncTouchControlsUi();
+    draw();
+  });
+  doorwayEnter.addEventListener('click', firstPerson.proceedCrossing);
+  doorwayAbort.addEventListener('click', firstPerson.abortCrossing);
   playButton.addEventListener('click', () => {
-    if (presentation) stopPresentation();
-    else startPresentation();
+    if (survivalMode) return;
+    setSettingsOpen(false);
+    if (presentation.isActive()) presentation.stop();
+    else {
+      replayPlaying = false;
+      replayLastTime = -1;
+      syncRouteUi();
+      presentation.start();
+    }
+  });
+
+  function syncRouteUi() {
+    if (!routeToggle || !routePanel) return;
+    const rooms = routeRecorder.getRooms();
+    const summary = summarizeRoute(rooms);
+    const hasSteps = summary.stepCount > 0;
+    routeToggle.textContent = hasSteps ? 'Route (' + summary.stepCount + ')' : 'Route';
+    if (routeSummary) {
+      routeSummary.textContent = !hasSteps
+        ? 'No steps recorded · move between rooms in First person or import JSON'
+        : summary.stepCount + (summary.stepCount === 1 ? ' step' : ' steps')
+          + ' · (' + summary.start.join(', ') + ') → (' + summary.end.join(', ') + ') · '
+          + summary.trappedCount + (summary.trappedCount === 1 ? ' trap' : ' traps')
+          + (summary.reachesExitDock ? ' · Exit dock' : '');
+    }
+    if (routePlay) {
+      routePlay.disabled = !hasSteps;
+      routePlay.textContent = replayPlaying ? '⏸' : '▶';
+      routePlay.setAttribute('aria-label', replayPlaying ? 'Pause route replay' : 'Replay route');
+    }
+    if (routePrev) routePrev.disabled = !hasSteps;
+    if (routeNext) routeNext.disabled = !hasSteps;
+    if (routeScrubber) {
+      routeScrubber.disabled = !hasSteps;
+      routeScrubber.value = String(Math.round(replayProgress * 1000));
+    }
+    if (routeExport) routeExport.disabled = !hasSteps;
+    if (routeClear) routeClear.disabled = !hasSteps;
+    if (routeSpeed) {
+      const rate = REPLAY_SPEEDS[replaySpeedIndex];
+      routeSpeed.textContent = rate + '×';
+      routeSpeed.setAttribute('aria-label', 'Replay speed: ' + rate + '×');
+    }
+    if (routeStep) {
+      const sampled = sampleRouteAt(rooms, replayProgress);
+      const stepIdx = !hasSteps || !sampled
+        ? 0
+        : (sampled.localT >= 0.999 ? sampled.stepIndex + 1 : sampled.stepIndex);
+      const displayCoord = !sampled
+        ? room
+        : (sampled.localT >= 0.999 ? sampled.nextRoom : sampled.room);
+      routeStep.textContent = stepIdx + ' / ' + summary.stepCount + ' · (' + displayCoord.join(', ') + ')';
+    }
+  }
+
+  function syncInRoomGhost(ghostSample) {
+    if (!inRoom || !ghostSample || routeRecorder.getRooms().length < 2) {
+      chamber.hideGhost?.();
+      return;
+    }
+    const baseFloorY = -INTERIOR_SIZE_FEET / 2 + 0.02;
+    const gRoom = ghostSample.room;
+    if (gRoom[0] === room[0] && gRoom[1] === room[1] && gRoom[2] === room[2]) {
+      chamber.setGhostPose?.({
+        x: ghostSample.x,
+        y: baseFloorY + ghostSample.y,
+        z: ghostSample.z,
+        yaw: ghostSample.yaw,
+        posture: ghostSample.posture,
+        phase: ghostSample.phase,
+        visible: true
+      });
+      return;
+    }
+    const adj = firstPerson.getVisibleAdjacentRoom?.();
+    if (adj && gRoom[0] === adj.room[0] && gRoom[1] === adj.room[1] && gRoom[2] === adj.room[2]) {
+      chamber.setGhostPose?.({
+        x: adj.offsetX + ghostSample.x,
+        y: baseFloorY + adj.offsetY + ghostSample.y,
+        z: adj.offsetZ + ghostSample.z,
+        yaw: ghostSample.yaw,
+        posture: ghostSample.posture,
+        phase: ghostSample.phase,
+        visible: true
+      });
+      return;
+    }
+    chamber.hideGhost?.();
+  }
+
+  function syncGhostSplitUi(ghostSample, roomCount) {
+    if (!routeSplit) return;
+    if (ghostMode !== 'race' || !ghostSample || roomCount < 2) {
+      routeSplit.hidden = true;
+      return;
+    }
+    const playerMs = runTelemetry.snapshot(performance.now()).elapsedMs;
+    const split = formatSplitDelta(playerMs, ghostSample.elapsedMs);
+    routeSplit.hidden = false;
+    routeSplit.dataset.ahead = String(split.ahead);
+    routeSplit.textContent = 'Split ' + split.text;
+  }
+
+  function applyReplayAt(progress, { moveCamera = ghostMode === 'follow' } = {}) {
+    replayProgress = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+    const rooms = routeRecorder.getRooms();
+    if (rooms.length < 2) {
+      overview.setCustomRouteGhost(null);
+      chamber.hideGhost?.();
+      if (routeSplit) routeSplit.hidden = true;
+      syncRouteUi();
+      return;
+    }
+    const sample = sampleRouteAt(rooms, replayProgress);
+    const timestamps = routeRecorder.getTimestamps();
+    const totalMs = timestamps.length > 1 ? Math.max(1, timestamps[timestamps.length - 1] - timestamps[0]) : 1;
+    const ghostSample = sampleGhostTimeline(rooms, timestamps, replayProgress * totalMs, ghostSampleScratch);
+    overview.setCustomRouteGhost(sample.room, sample.nextRoom, sample.localT);
+    syncInRoomGhost(ghostSample);
+    syncGhostSplitUi(ghostSample, rooms.length);
+    const targetRoom = sample.localT >= 0.999 ? sample.nextRoom : sample.room;
+    const stepIdx = sample.localT >= 0.999 ? sample.stepIndex + 1 : sample.stepIndex;
+    if (moveCamera && stepIdx !== replayLastStep) {
+      replayLastStep = stepIdx;
+      suppressRouteRecord = true;
+      room = [...targetRoom];
+      if (inRoom) {
+        firstPerson.cancelRoomStates();
+        firstPerson.placeEye();
+        const fromWorld = roomCenterFeet(sample.room);
+        const toWorld = roomCenterFeet(sample.nextRoom);
+        const dx = toWorld[0] - fromWorld[0];
+        const dy = toWorld[1] - fromWorld[1];
+        const dz = toWorld[2] - fromWorld[2];
+        if (dx * dx + dz * dz > 1e-6) {
+          eye.rotation.set(0.06, Math.atan2(-dx, -dz), 0);
+        } else if (Math.abs(dy) > 1e-6) {
+          eye.rotation.set(dy > 0 ? 0.52 : -0.52, eye.rotation.y, 0);
+        }
+      }
+      selectedRoom();
+      updateGuide();
+      suppressRouteRecord = false;
+    }
+    syncRouteUi();
+    draw();
+  }
+
+  routeToggle?.addEventListener('click', () => {
+    const nextOpen = routePanel.hidden;
+    setSettingsOpen(false);
+    routePanel.hidden = !nextOpen;
+    routeToggle.setAttribute('aria-expanded', String(nextOpen));
+    audio.click();
+    if (routeStatus) routeStatus.textContent = '';
+    syncRouteUi();
+  });
+
+  routeClose?.addEventListener('click', () => {
+    routePanel.hidden = true;
+    routeToggle.setAttribute('aria-expanded', 'false');
+    audio.click();
+  });
+
+  routePlay?.addEventListener('click', () => {
+    const rooms = routeRecorder.getRooms();
+    if (rooms.length < 2) return;
+    if (replayProgress >= 1) {
+      replayProgress = 0;
+      replayLastStep = -1;
+    }
+    replayPlaying = !replayPlaying;
+    replayLastTime = -1;
+    audio.click();
+    if (routeStatus) routeStatus.textContent = replayPlaying ? 'Replaying…' : 'Paused';
+    applyReplayAt(replayProgress);
+  });
+
+  routePrev?.addEventListener('click', () => {
+    const rooms = routeRecorder.getRooms();
+    const stepCount = rooms.length - 1;
+    if (stepCount <= 0) return;
+    replayPlaying = false;
+    replayLastTime = -1;
+    replayLastStep = -1;
+    const sampled = sampleRouteAt(rooms, replayProgress);
+    const curStep = sampled.localT >= 0.999 ? sampled.stepIndex + 1 : sampled.stepIndex;
+    const prevStep = Math.max(0, curStep - 1);
+    audio.click();
+    if (routeStatus) routeStatus.textContent = '';
+    applyReplayAt(prevStep / stepCount);
+  });
+
+  routeNext?.addEventListener('click', () => {
+    const rooms = routeRecorder.getRooms();
+    const stepCount = rooms.length - 1;
+    if (stepCount <= 0) return;
+    replayPlaying = false;
+    replayLastTime = -1;
+    replayLastStep = -1;
+    const sampled = sampleRouteAt(rooms, replayProgress);
+    const curStep = sampled.localT >= 0.999 ? sampled.stepIndex + 1 : sampled.stepIndex;
+    const nextStep = Math.min(stepCount, curStep + 1);
+    audio.click();
+    if (routeStatus) routeStatus.textContent = '';
+    applyReplayAt(nextStep / stepCount);
+  });
+
+  routeSpeed?.addEventListener('click', () => {
+    replaySpeedIndex = (replaySpeedIndex + 1) % REPLAY_SPEEDS.length;
+    audio.click();
+    syncRouteUi();
+  });
+
+  routeGhostMode?.addEventListener('click', () => {
+    ghostMode = ghostMode === 'follow' ? 'race' : 'follow';
+    routeGhostMode.textContent = ghostMode === 'race' ? 'Ghost: Race' : 'Ghost: Follow';
+    audio.click();
+    applyReplayAt(replayProgress, { moveCamera: false });
+  });
+
+  routeScrubber?.addEventListener('input', () => {
+    replayPlaying = false;
+    replayLastTime = -1;
+    if (routeStatus) routeStatus.textContent = '';
+    applyReplayAt(Number(routeScrubber.value) / 1000);
+  });
+
+  routeExport?.addEventListener('click', () => {
+    const json = routeRecorder.exportJson({
+      label: 'Cube route',
+      chalkMarks: chalkStore.exportEntries()
+    });
+    if (!json) return;
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'cube-route.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    audio.click();
+    if (routeStatus) routeStatus.textContent = 'Exported cube-route.json';
+  });
+
+  routeImport?.addEventListener('click', () => {
+    audio.click();
+    routeFile?.click();
+  });
+
+  routeFile?.addEventListener('change', async () => {
+    const file = routeFile.files?.[0];
+    routeFile.value = '';
+    if (!file) return;
+    const text = await file.text();
+    const imported = importRouteJson(text);
+    if (!imported) {
+      if (routeStatus) routeStatus.textContent = 'Invalid route JSON file';
+      return;
+    }
+    replayPlaying = false;
+    replayLastTime = -1;
+    replayLastStep = -1;
+    chalkStore.loadEntries(imported.chalkMarks ?? []);
+    syncRoomChalkMarks();
+    routeRecorder.loadRooms(imported.rooms, imported.timestamps ?? null);
+    overview.setCustomRoute(imported.rooms);
+    if (routeStatus) {
+      routeStatus.textContent = 'Imported ' + imported.steps.length + '-step route'
+        + (imported.label ? ' (' + imported.label + ')' : '');
+    }
+    applyReplayAt(0);
+  });
+
+  routeClear?.addEventListener('click', () => {
+    replayPlaying = false;
+    replayLastTime = -1;
+    replayLastStep = -1;
+    replayProgress = 0;
+    routeRecorder.reset(room);
+    overview.setCustomRoute(routeRecorder.getRooms());
+    overview.setCustomRouteGhost(null);
+    chamber.hideGhost?.();
+    if (routeSplit) routeSplit.hidden = true;
+    audio.click();
+    if (routeStatus) routeStatus.textContent = 'Route cleared';
+    syncRouteUi();
+    draw();
   });
 
   new ResizeObserver(() => {
@@ -1547,114 +1576,142 @@ function start(T) {
     bridge.resize(width / height);
     eye.aspect = width / height;
     eye.updateProjectionMatrix();
-    updateOrbit();
+    overview.updateOrbit();
     draw();
   }).observe(stage);
-  fillLattice();
+
+  setupBezelControls({ pipeline, audio, draw });
+
+  let copyLinkTimer = 0;
+  copyLinkButton?.addEventListener('click', () => {
+    const phase = presentation.getPhase();
+    const view = presentation.isActive()
+      ? (phase === 'solve' ? 'solve' : (phase === 'survey' || phase === 'approach' || phase === 'interior' || !phase ? 'presentation' : 'movement'))
+      : (inBridge === 'lattice' ? 'motion' : (inBridge === 'bridge' ? 'bridge' : (inRoom ? 'fp' : 'overview')));
+    const shift = view === 'motion' ? bridge.getShift().shift : undefined;
+    const routeToken = routeRecorder.getSteps().length > 0 ? routeRecorder.encode() : undefined;
+    const shareUrl = buildShareUrl(location.href, {
+      room,
+      cut: { axis: currentAxis(), depth: Number(depthControl.value) },
+      view,
+      shift,
+      routeToken,
+      seed: getCubeSeed()
+    });
+    try { history.replaceState(null, '', shareUrl); } catch {}
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    audio.click();
+    copyLinkButton.textContent = 'Link copied';
+    clearTimeout(copyLinkTimer);
+    copyLinkTimer = setTimeout(() => {
+      copyLinkButton.textContent = 'Copy link';
+    }, 1600);
+  });
+
+  if (initialUrl.route) {
+    routeRecorder.loadRooms(initialUrl.route.rooms);
+    overview.setCustomRoute(initialUrl.route.rooms);
+  }
+  if (initialUrl.cut) {
+    axisControls[initialUrl.cut.axis].checked = true;
+    depthControl.value = String(initialUrl.cut.depth);
+    if (initialUrl.cut.depth < SIDE) lastCut = initialUrl.cut.depth;
+  }
+
+  survivalToggle?.addEventListener('click', () => setSurvivalMode(!survivalMode));
+  ironmanToggle?.addEventListener('click', cycleIronmanMode);
+  exitModeToggle?.addEventListener('click', toggleExitMode);
+  syncExitModeUi();
+  touchToggle?.addEventListener('click', () => {
+    touchControlsPref = touchControlsPref === 'auto' ? 'on' : (touchControlsPref === 'on' ? 'off' : 'auto');
+    syncTouchControlsUi();
+    audio.click();
+  });
+  coarsePointer.addEventListener('change', syncTouchControlsUi);
+  touchStick?.addEventListener('pointerdown', (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+    activeTouchStickId = event.pointerId;
+    touchStick.setPointerCapture?.(event.pointerId);
+    updateTouchStickFromEvent(event);
+  });
+  touchStick?.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== activeTouchStickId) return;
+    event.stopPropagation();
+    event.preventDefault();
+    updateTouchStickFromEvent(event);
+  });
+  touchStick?.addEventListener('pointerup', (event) => {
+    if (event.pointerId !== activeTouchStickId) return;
+    event.stopPropagation();
+    touchStick.releasePointerCapture?.(event.pointerId);
+    resetTouchStick();
+  });
+  touchStick?.addEventListener('pointercancel', (event) => {
+    if (event.pointerId !== activeTouchStickId) return;
+    event.stopPropagation();
+    resetTouchStick();
+  });
+  root.querySelector('.touch-actions')?.addEventListener('pointerdown', (event) => event.stopPropagation());
+  touchInteract?.addEventListener('click', () => { activateAt(pointer.set(0, 0)); draw(); });
+  touchCrouch?.addEventListener('pointerdown', (event) => {
+    event.stopPropagation();
+    firstPerson.onPostureKeyDown?.(performance.now());
+  });
+  touchCrouch?.addEventListener('pointerup', () => firstPerson.onPostureKeyUp?.(performance.now()));
+  touchCrouch?.addEventListener('pointercancel', () => firstPerson.onPostureKeyUp?.(performance.now()));
+  touchBoot?.addEventListener('click', () => firstPerson.throwBoot?.());
+  touchFlare?.addEventListener('click', () => firstPerson.throwWarmProbe?.());
+  syncTouchControlsUi();
+  seedApply?.addEventListener('click', () => applyCubeSeed(seedInput?.value ?? ''));
+  seedDaily?.addEventListener('click', () => applyCubeSeed(dailyCubeSeed()));
+  seedReset?.addEventListener('click', () => applyCubeSeed(null));
+  seedInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      applyCubeSeed(seedInput.value);
+    }
+  });
+  syncSeedUi();
+  if (sandboxSelect) {
+    for (const trapType of TRAP_TYPES) {
+      const opt = document.createElement('option');
+      opt.value = trapType;
+      opt.textContent = `${TRAP_NAMES[trapType]} (${TRAP_SENSORS[trapType]})`;
+      sandboxSelect.append(opt);
+    }
+  }
+  sandboxEnter?.addEventListener('click', () => launchTrapSandbox(false));
+  sandboxTrigger?.addEventListener('click', () => launchTrapSandbox(true));
+  syncTrapSandboxUi();
+  const scratchpad = setupScratchpad({
+    find,
+    audio,
+    onOpen: () => {
+      setSettingsOpen(false);
+      firstPerson.releaseLock({ clearResume: true });
+    }
+  });
+
+  overview.fillLattice();
+  syncRouteUi();
   find('survey-overlay').hidden = false;
   wireButton.disabled = false;
   hazardButton.disabled = false;
   playButton.disabled = false;
   bridgeButton.disabled = false;
   motionButton.disabled = false;
-  if (location.hash === '#bridge') setBridgeMode('bridge');
-  if (location.hash === '#motion') setBridgeMode('lattice');
-  if (location.hash === '#presentation') startPresentation();
-  if (location.hash === '#solve') startPresentation(INSPECTION_END);
-  if (location.hash === '#movement') startPresentation(SOLVE_END);
-}
 
-function setupFullscreen() {
-  const viewer = root.querySelector('.viewer');
-  const button = find('fullscreen');
-  const coordinates = find('fullscreen-room');
-  const isNativeFullscreen = () => document.fullscreenElement === viewer;
-  const isExpanded = () => viewer.classList.contains('is-expanded');
-  let changing = false;
-
-  function syncControls() {
-    const active = isNativeFullscreen() || isExpanded();
-    viewer.classList.toggle('is-fullscreen', active);
-    button.textContent = active ? 'Exit full screen' : 'Full screen';
-    coordinates.hidden = !active;
-  }
-
-  async function toggle() {
-    if (changing) return;
-    changing = true;
-    try {
-      if (isNativeFullscreen()) {
-        await document.exitFullscreen().catch(() => {});
-      } else if (isExpanded()) {
-        viewer.classList.remove('is-expanded');
-      } else {
-        const enteredNative = document.fullscreenEnabled && typeof viewer.requestFullscreen === 'function'
-          && await viewer.requestFullscreen().then(() => true, () => false);
-        if (!enteredNative) viewer.classList.add('is-expanded');
-      }
-    } finally {
-      changing = false;
-      syncControls();
-    }
-  }
-
-  button.addEventListener('click', toggle);
-  document.addEventListener('fullscreenchange', syncControls);
-  document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.key !== 'Escape' || (!isExpanded() && !isNativeFullscreen())) return;
-    if (isExpanded()) event.preventDefault();
-    toggle();
-    button.focus({preventScroll:true});
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && inRoom && !inBridge && !reducedMotion.matches) draw();
   });
-  button.disabled = false;
-}
 
-function createSelectionReticle(T, cellGeometry) {
-  const group = new T.Group();
-  group.name = 'Selected room reticle';
-
-  const cage = new T.LineSegments(
-    new T.EdgesGeometry(cellGeometry),
-    new T.LineBasicMaterial({
-      color: new T.Color().setRGB(0.65, 2.7, 2.2),
-      transparent: true,
-      opacity: .95,
-      depthWrite: false
-    })
-  );
-  cage.scale.setScalar(1.028);
-  cage.renderOrder = 5;
-
-  const fill = new T.Mesh(
-    cellGeometry,
-    new T.MeshBasicMaterial({
-      color: '#7bf5e3',
-      transparent: true,
-      opacity: .14,
-      depthWrite: false
-    })
-  );
-  fill.scale.setScalar(1.015);
-  fill.renderOrder = 4;
-
-  const cornerGeo = new T.BoxGeometry(2.1, 2.1, 2.1);
-  const cornerMat = new T.MeshBasicMaterial({
-    color: new T.Color().setRGB(0.75, 2.8, 2.3),
-    transparent: true,
-    opacity: .72,
-    depthWrite: false
-  });
-  const offset = ROOM_HALF * 1.01;
-  for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const corner = new T.Mesh(cornerGeo, cornerMat);
-        corner.position.set(sx * offset, sy * offset, sz * offset);
-        group.add(corner);
-      }
-    }
-  }
-
-  group.add(cage, fill);
-  return group;
+  if (initialUrl.view === 'fp') setMode(true);
+  else if (initialUrl.view === 'bridge') setBridgeMode('bridge');
+  else if (initialUrl.view === 'motion') {
+    setBridgeMode('lattice', initialUrl.shift === null);
+    if (initialUrl.shift !== null) bridge.seek(initialUrl.shift);
+  } else if (initialUrl.view === 'presentation') presentation.start();
+  else if (initialUrl.view === 'solve') presentation.start(INSPECTION_END);
+  else if (initialUrl.view === 'movement') presentation.start(SOLVE_END);
 }

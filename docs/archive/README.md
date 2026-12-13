@@ -45,3 +45,19 @@ Added shared lattice lines and a looping exterior-to-interior survey. The sample
 ### Session 11: 2026-12-04: Movement timing research
 
 Reviewed the screenplay and release dialogue for timing. Validated a candidate local bridge circuit with a Python scratch enumeration of all 182 adjacent slides. The circuit docks the bridge before the complete alignment. The simulation proposal is recorded in D-010.
+
+### Session 12: 2026-12-04: Live bridge circuit
+
+Implemented the local 182-shift circuit with continuous playback, discrete timeline navigation, and independent dock and exit-latch status. Unit tests verify each movement and both cycle landmarks. The explorer keeps motion isolated in Bridge cycle. See P4-01 and D-010.
+
+### Session 13: 2026-12-04: Whole-lattice motion
+
+Added exterior staging bays and staggered X, Y, and Z sweeps around the existing bridge circuit. Tests verify that all 17,577 chambers move and all slots return home at shift 182. The full and local previews share the same playback clock. See P4-02 and D-011.
+
+### Session 14: 2026-12-04: Air gap and shell
+
+Drew the inner shell around the starting lattice and full motion view. The 15-foot air gap on each face gives a 420-foot shell interior. Checked that every scheduled motion fits inside it. See D-012.
+
+### Session 15: 2026-12-04: One-exit presentation
+
+Read the supplied *The Cube design* document and added the cyclic code example to the unified presentation. The tour uses real simulation frames for the coordinated shift, locked docking, and open alignment. See P5-01 and D-013.

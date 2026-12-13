@@ -1,4 +1,4 @@
-import { SHELL_INTERIOR_FEET, roomCenterFeet, worldAxis } from './lattice.mjs';
+import { SHELL_INTERIOR_FEET, getExitMode, roomCenterFeet, worldAxis } from './lattice.mjs';
 
 export const MINUTES_PER_SHIFT = 8;
 export const BRIDGE_ROOM = 0;
@@ -100,6 +100,13 @@ function buildCycle() {
 
 export const BRIDGE_CYCLE = buildCycle();
 
-export function dockedExitAtShift(shift) {
-  return EXIT_BY_SLOT.get(BRIDGE_CYCLE[shift]?.slot) ?? null;
+export function getActiveShellExits(mode = getExitMode()) {
+  return mode === 'canon' ? [SHELL_EXITS[0]] : SHELL_EXITS;
+}
+
+export function dockedExitAtShift(shift, mode = getExitMode()) {
+  const exit = EXIT_BY_SLOT.get(BRIDGE_CYCLE[shift]?.slot) ?? null;
+  if (!exit) return null;
+  if (mode === 'canon' && exit.id !== '+Y') return null;
+  return exit;
 }

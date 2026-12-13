@@ -13,6 +13,7 @@ Errors (exit 1):
   - a roadmap ID, decision number, question or tension mentioned in a doc that does not exist
   - two session-log entries with the same number (HANDOFF and docs/archive/ together)
   - a relative link, or a path in AGENTS.md's Layout table, that points at nothing
+  - a backticked `src/`, `tests/`, or `tools/` path in live docs that does not exist
   - an invisible or bidirectional control character in a document
 Warnings (exit 0):
   - HANDOFF's "Last updated" is missing, or older than its newest session-log entry
@@ -153,6 +154,17 @@ def main():
                 continue
             if not (path.parent / target).exists():
                 errors.append(f"{where(path, text, m.start())}: link to {target}, which does not exist")
+        if path.parent.name != "archive":
+            for m in re.finditer(r"`((?:src|tests|tools)/[A-Za-z0-9_./*-]+)`", text):
+                ref = m.group(1).rstrip("/")
+                if "*" in ref or "{{" in ref:
+                    continue
+                if path == roadmap:
+                    line_start = text.rfind("\n", 0, m.start()) + 1
+                    if re.match(r"- \[[ ~]\]", text[line_start:m.start()]):
+                        continue
+                if not (ROOT / ref).exists():
+                    errors.append(f"{where(path, text, m.start())}: referenced path `{ref}` does not exist")
 
     agents = ROOT / "AGENTS.md"
     if agents in texts:

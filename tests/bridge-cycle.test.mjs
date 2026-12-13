@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   BRIDGE_CYCLE, BRIDGE_DOCK_SHIFT, BRIDGE_INNER_DOCK, BRIDGE_ROOM, BRIDGE_SLOTS,
   CYCLE_SHIFTS, EXIT_INTERVAL_SHIFTS, MINUTES_PER_SHIFT, SHELL_EXITS,
-  dockedExitAtShift, shellExitCenterFeet
+  dockedExitAtShift, getActiveShellExits, shellExitCenterFeet
 } from '../src/bridge-cycle.mjs';
 import { ROOM_SIZE_FEET, SHELL_INTERIOR_FEET, SIDE, roomCenterFeet, worldAxis } from '../src/lattice.mjs';
 
@@ -66,5 +66,17 @@ test('each of the 6 shell exits lies one half room outward from its docked bridg
     const expectedOffset = [0, 0, 0];
     expectedOffset[normal] = exit.sign * ROOM_SIZE_FEET / 2;
     assert.deepEqual(portal.map((value, axis) => value - center[axis]), expectedOffset);
+  }
+});
+
+test('P19-02 canon exit mode limits docking to +Y face only', () => {
+  assert.equal(getActiveShellExits('patrol').length, 6);
+  assert.equal(getActiveShellExits('canon').length, 1);
+  assert.equal(getActiveShellExits('canon')[0].id, '+Y');
+  assert.equal(dockedExitAtShift(0, 'canon')?.id, '+Y');
+  assert.equal(dockedExitAtShift(CYCLE_SHIFTS, 'canon')?.id, '+Y');
+  for (const shift of [30, 60, 90, 120, 150]) {
+    assert.equal(dockedExitAtShift(shift, 'canon'), null);
+    assert.ok(dockedExitAtShift(shift, 'patrol'));
   }
 });

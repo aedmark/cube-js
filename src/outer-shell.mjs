@@ -208,6 +208,12 @@ export function createAllExitHatches(T) {
     group,
     setActiveExit(exitId) {
       for (const { id, hatch } of hatches) hatch.setOpen(id === exitId);
+    },
+    setExitMode(mode) {
+      const canon = mode === 'canon';
+      for (const { id, hatch } of hatches) {
+        hatch.outline.visible = !canon || id === '+Y';
+      }
     }
   };
 }

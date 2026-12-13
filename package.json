@@ -1,0 +1,15 @@
+{
+  "name": "cube-js",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/lattice.test.mjs tests/bridge-cycle.test.mjs tests/lattice-motion.test.mjs tests/syntax.test.mjs tests/imports.test.mjs tests/hot-path.test.mjs tests/build-static.test.mjs tests/audio.test.mjs tests/first-person.test.mjs tests/url-state.test.mjs tests/route-codec.test.mjs",
+    "test:smoke": "node --test tests/smoke.test.mjs",
+    "test:all": "node --test tests/*.test.mjs",
+    "build": "node tools/build_static.mjs",
+    "check:docs": "python3 tools/check_docs.py"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

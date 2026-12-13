@@ -1,45 +1,45 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-phosphor="green">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Explore the geometry of Cube (1997), from its 26³ room lattice to the digits on a hatch.">
   <title>CUBE Research · Lattice Survey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235ef2b6' stroke-width='1.5'%3E%3Cpolygon points='12,2.5 20.5,7.3 20.5,16.7 12,21.5 3.5,16.7 3.5,7.3'/%3E%3Cpolyline points='3.5,7.3 12,12 20.5,7.3'/%3E%3Cline x1='12' y1='12' x2='12' y2='21.5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site.css">
   <script type="module" src="./src/explorer.mjs"></script>
 </head>
 <body>
-  <header class="masthead">
-    <div class="masthead-inner">
-      <a class="wordmark" href="#top">
-        <span class="mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <polygon points="12,2.5 20.5,7.3 20.5,16.7 12,21.5 3.5,16.7 3.5,7.3" />
-            <polyline points="3.5,7.3 12,12 20.5,7.3" />
-            <line x1="12" y1="12" x2="12" y2="21.5" />
-          </svg>
-        </span>
-        CUBE <span>RESEARCH</span>
-      </a>
-      <span class="masthead-tag" aria-hidden="true">OPTICAL SURVEY // 26³ LATTICE // 434 FT CONTAINMENT</span>
-      <a class="notes-link" href="#math">Model notes</a>
-    </div>
-  </header>
+  <div class="crt-chassis">
+    <div class="crt-bezel">
+      <div class="crt-screen">
+        <header class="masthead">
+          <div class="masthead-inner">
+            <a class="wordmark" href="#top">
+              <span class="mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <polygon points="12,2.5 20.5,7.3 20.5,16.7 12,21.5 3.5,16.7 3.5,7.3" />
+                  <polyline points="3.5,7.3 12,12 20.5,7.3" />
+                  <line x1="12" y1="12" x2="12" y2="21.5" />
+                </svg>
+              </span>
+              CUBE_OS <span>// LATTICE_SURVEY</span>
+            </a>
+            <div class="masthead-right">
+              <span class="masthead-tag">26×26×26 (<span data-lattice-size>403</span> FT) // <span data-survey-caption>STARTING CONFIGURATION</span></span>
+              <a class="notes-link" href="#math">[MODEL NOTES]</a>
+            </div>
+          </div>
+        </header>
 
-  <main id="top">
-    <section class="intro" aria-labelledby="title">
-      <div>
-        <h1 id="title">Lattice survey</h1>
-        <p class="survey-caption" data-survey-caption>Starting configuration</p>
-      </div>
-      <dl class="survey-metrics">
-        <div><dt>Grid dimensions</dt><dd>26 × 26 × 26</dd></div>
-        <div><dt>Span per axis</dt><dd><span data-lattice-size>403</span> <small>ft</small></dd></div>
-      </dl>
-    </section>
+        <main id="top">
 
     <section class="explorer" id="cube-room-explorer" aria-label="Room explorer">
       <div class="viewer" id="cube-viewer">
+        <div class="fullscreen-fab" data-fullscreen-fab hidden>
+          <button type="button" class="plain-button" data-fullscreen-hud aria-pressed="false">Hide UI</button>
+          <button type="button" class="plain-button" data-fullscreen-exit aria-label="Exit full screen">Exit</button>
+        </div>
         <div class="viewer-top">
           <div class="mode-controls" role="group" aria-label="Camera view">
             <button type="button" data-mode="overview" aria-pressed="true">Overview</button>
@@ -48,12 +48,8 @@
             <button type="button" data-motion-toggle aria-pressed="false" disabled>Lattice motion</button>
           </div>
           <div class="viewer-actions">
-            <span class="viewer-stat" data-visible></span>
             <span class="viewer-stat" data-fullscreen-room aria-live="polite" hidden></span>
-            <button type="button" class="plain-button" data-wireframe aria-pressed="false" disabled>Wireframe</button>
-            <button type="button" class="plain-button" data-hazard-scan aria-pressed="false" disabled>Hazard scan</button>
-            <button type="button" class="plain-button" data-presentation disabled>Play presentation</button>
-            <button type="button" class="plain-button" data-fullscreen aria-controls="cube-viewer" disabled>Full screen</button>
+            <button type="button" class="plain-button" data-settings-toggle aria-haspopup="dialog" aria-expanded="false">Settings</button>
           </div>
         </div>
 
@@ -71,17 +67,12 @@
           </div>
           <div class="presentation-readout" data-presentation-readout hidden>
             <div class="presentation-bar-top">
-              <span class="presentation-chapter" data-presentation-chapter aria-hidden="true">01 / 08</span>
+              <span class="crt-rec" aria-hidden="true">REC ●</span>
+              <span class="presentation-chapter" data-presentation-chapter aria-hidden="true">01 / 07</span>
               <p class="presentation-phase" data-presentation-phase role="status"></p>
               <span class="presentation-progress" data-presentation-progress aria-hidden="true"><i></i></span>
             </div>
             <div class="presentation-bar-bottom">
-              <div data-presentation-decoder hidden>
-                <p class="presentation-room" data-decoder-code></p>
-                <p class="presentation-code" data-decoder-delta>Digit sums give the start</p>
-                <dl data-decoder-slots></dl>
-                <p class="decoder-note">Travel and timing are unspecified.</p>
-              </div>
               <div data-presentation-solve hidden>
                 <p class="presentation-room" data-solve-step></p>
                 <p class="presentation-code" data-solve-codes></p>
@@ -115,13 +106,26 @@
             </div>
           </div>
           <div class="bridge-legend" data-bridge-legend hidden>
-            <span data-bridge-scope>Vertical bridge shaft · X = 14, Y = 27</span>
-            <span class="bridge-shell-marker" data-bridge-shell-span>434 ft shell · 15.5 ft clearance</span>
-            <span data-bridge-scheduled hidden><i class="motion-swatch" aria-hidden="true"></i> Scheduled to move</span>
-            <span><i aria-hidden="true"></i> Bridge chamber</span>
+            <span data-bridge-scope>Y = 27 Docking Schematic · drag to orbit</span>
           </div>
           <span class="crosshair" data-crosshair aria-hidden="true" hidden>+</span>
           <div class="threshold-warning" data-threshold-warning hidden role="status"></div>
+          <div class="shift-hud" data-shift-hud hidden role="status" aria-live="off">
+            <span class="shift-clock" data-shift-clock>SHIFT 0/180 · 00:00 · NEXT 45s</span>
+            <span class="shift-objective" data-shift-objective>BRIDGE DOCKED</span>
+          </div>
+          <div class="boot-hud" data-boot-hud hidden role="status" aria-live="off">BOOTS 2/2 · L:OK R:OK</div>
+          <div class="touch-controls" data-touch-controls hidden aria-label="Touch first-person controls">
+            <div class="touch-stick" data-touch-stick role="application" aria-label="Move thumbstick">
+              <span class="touch-stick-knob" data-touch-knob aria-hidden="true"></span>
+            </div>
+            <div class="touch-actions" role="group" aria-label="Touch actions">
+              <button type="button" class="plain-button" data-touch-interact>Hatch</button>
+              <button type="button" class="plain-button" data-touch-crouch>Crouch</button>
+              <button type="button" class="plain-button" data-touch-boot>Boot</button>
+              <button type="button" class="plain-button" data-touch-flare>Flare</button>
+            </div>
+          </div>
           <div class="doorway-overlay" data-doorway-overlay hidden role="dialog" aria-label="Threshold code inspection">
             <p class="doorway-kicker" data-doorway-title>Threshold inspection</p>
             <p class="doorway-codes" data-doorway-codes>000 · 000 · 000</p>
@@ -137,45 +141,102 @@
             <p class="trap-detail" data-trap-detail></p>
             <button type="button" class="plain-button trap-return" data-trap-return>Return to safe room</button>
           </div>
+          <div class="escape-whiteout" data-escape-whiteout hidden aria-hidden="true"></div>
+          <div class="escape-overlay" data-escape-overlay hidden role="dialog" aria-label="Outer shell exit reached">
+            <p class="escape-kicker" data-escape-kicker>OUTER SHELL CLEARANCE // BRIDGE DOCK VERIFIED</p>
+            <h3>Cube exited</h3>
+            <p class="escape-detail" data-escape-detail></p>
+            <dl class="escape-stats" data-escape-stats></dl>
+            <div class="escape-actions">
+              <button type="button" class="plain-button" data-escape-share>Copy ?route= link</button>
+              <button type="button" class="plain-button escape-return" data-escape-return>Return to starting room</button>
+            </div>
+          </div>
+          <aside class="debug-hud" data-debug-hud hidden aria-label="Debug telemetry"></aside>
           <p class="viewport-error" data-error role="alert" hidden></p>
         </div>
 
         <div class="viewer-bottom">
-          <div class="cut-controls" data-cut>
-            <fieldset>
-              <legend>Cut axis</legend>
-              <label><input type="radio" name="axis" value="0"><span>X</span></label>
-              <label><input type="radio" name="axis" value="1"><span>Y</span></label>
-              <label><input type="radio" name="axis" value="2" checked><span>Z</span></label>
-            </fieldset>
-            <div class="depth">
-              <label for="layers">Layers shown <output for="layers" data-amount></output></label>
-              <input id="layers" type="range" min="1" max="26" value="16" data-depth>
+          <div class="viewer-bottom-row">
+            <div class="cut-controls" data-cut>
+              <fieldset>
+                <legend>Cut axis</legend>
+                <label><input type="radio" name="axis" value="0"><span>X</span></label>
+                <label><input type="radio" name="axis" value="1"><span>Y</span></label>
+                <label><input type="radio" name="axis" value="2" checked><span>Z</span></label>
+              </fieldset>
+              <div class="depth">
+                <label for="layers">Layers shown <output for="layers" data-amount></output></label>
+                <input id="layers" type="range" min="1" max="26" value="16" data-depth>
+              </div>
+              <button class="plain-button" type="button" data-full>Show full cube</button>
             </div>
-            <button class="plain-button" type="button" data-full>Show full cube</button>
+            <div data-hatches class="hatches" hidden aria-label="Adjacent hatches" role="group">
+              <button type="button" data-door="0">−X</button><button type="button" data-door="1">+X</button>
+              <button type="button" data-door="2">−Y</button><button type="button" data-door="3">+Y</button>
+              <button type="button" data-door="4">Down · −Z</button><button type="button" data-door="5">Up · +Z</button>
+            </div>
+            <div class="bottom-room-bar" data-bottom-room-bar>
+              <span class="viewer-stat" data-visible></span>
+              <button type="button" class="plain-button" data-inspector-toggle aria-haspopup="dialog" aria-expanded="false">Room (13, 19, 16)</button>
+              <button type="button" class="plain-button" data-quick-enter>Enter room</button>
+            </div>
           </div>
-          <div data-hatches class="hatches" hidden aria-label="Adjacent hatches" role="group">
-            <button type="button" data-door="0">−X</button><button type="button" data-door="1">+X</button>
-            <button type="button" data-door="2">−Y</button><button type="button" data-door="3">+Y</button>
-            <button type="button" data-door="4">Down · −Z</button><button type="button" data-door="5">Up · +Z</button>
+          <div class="scratchpad-panel" data-scratchpad-panel hidden role="region" aria-label="Prime factoring scratchpad">
+            <div class="scratchpad-header">
+              <span class="scratchpad-title">Scratchpad // Prime Factorizer</span>
+              <button type="button" class="plain-button scratchpad-close" data-scratchpad-close aria-label="Close scratchpad">[×]</button>
+            </div>
+            <form class="scratchpad-form" data-scratchpad-form>
+              <label for="scratchpad-code" class="scratchpad-label">Code</label>
+              <input id="scratchpad-code" class="scratchpad-input" data-scratchpad-input type="text" inputmode="numeric" maxlength="3" placeholder="001-999" autocomplete="off" spellcheck="false">
+              <button type="submit" class="plain-button">Factor</button>
+              <button type="button" class="plain-button" data-scratchpad-clear>Clear</button>
+            </form>
+            <p class="scratchpad-result" data-scratchpad-result role="status"></p>
+            <div class="scratchpad-history" data-scratchpad-history aria-label="Factored codes"></div>
           </div>
-          <p class="guide" data-guide>Drag to orbit. Scroll to zoom. Select a room to inspect it.</p>
+          <div class="route-panel" data-route-panel hidden role="region" aria-label="Route and ghost replay">
+            <div class="route-header">
+              <span class="route-summary" data-route-summary>No steps recorded</span>
+              <span class="route-split" data-route-split hidden aria-live="off">±0.0s</span>
+              <button type="button" class="plain-button route-close" data-route-close aria-label="Close route panel">[×]</button>
+            </div>
+            <div class="route-transport">
+              <div class="route-buttons">
+                <button type="button" class="plain-button icon-button" data-route-prev aria-label="Previous room" title="Previous room">&#9198;&#xFE0E;</button>
+                <button type="button" class="plain-button icon-button" data-route-play aria-label="Replay route" title="Replay route">&#9654;&#xFE0E;</button>
+                <button type="button" class="plain-button icon-button" data-route-next aria-label="Next room" title="Next room">&#9197;&#xFE0E;</button>
+                <button type="button" class="plain-button" data-route-speed aria-label="Replay speed: 1×" title="Replay speed">1×</button>
+                <button type="button" class="plain-button" data-route-ghost-mode title="Toggle Ghost replay mode: Follow camera or Race in First person">Ghost: Follow</button>
+              </div>
+              <div class="depth">
+                <label for="route-scrubber">Replay <output for="route-scrubber" data-route-step>0 / 0</output></label>
+                <input id="route-scrubber" type="range" min="0" max="1000" value="0" step="1" data-route-scrubber>
+              </div>
+            </div>
+            <div class="route-actions">
+              <button type="button" class="plain-button" data-route-export>Export JSON</button>
+              <button type="button" class="plain-button" data-route-import>Import JSON</button>
+              <input type="file" accept=".json,application/json" data-route-file hidden>
+              <button type="button" class="plain-button" data-route-clear>Clear</button>
+              <span class="route-status" data-route-status role="status"></span>
+            </div>
+          </div>
+          <p class="guide" data-guide>Drag to orbit. Right-drag or WASD/arrows to pan. Scroll to zoom. R to recenter.</p>
           <div class="bridge-controls" data-bridge-controls hidden>
             <dl class="bridge-telemetry">
-              <div><dt>Bridge</dt><dd data-bridge-docking></dd></div>
-              <div><dt>Side-wall exit latch</dt><dd data-bridge-latch></dd></div>
-              <div><dt>Bridge position</dt><dd data-bridge-position></dd></div>
-              <div><dt>Shell clearance gap</dt><dd data-bridge-vacancy></dd></div>
-              <div data-bridge-track-step><dt>Scheduled slide</dt><dd data-bridge-slide></dd></div>
-              <div data-bridge-lattice-next hidden><dt>Next shift</dt><dd data-bridge-shifting></dd></div>
-              <div data-bridge-lattice-progress hidden><dt>Chambers moved</dt><dd data-bridge-moved></dd></div>
+              <div><dt>Status</dt><dd data-bridge-docking></dd></div>
+              <div><dt>Portal</dt><dd data-bridge-latch></dd></div>
+              <div><dt>Position</dt><dd data-bridge-position></dd></div>
+              <div data-bridge-lattice-next hidden><dt>Shifting</dt><dd data-bridge-shifting></dd></div>
             </dl>
             <div class="bridge-transport">
               <div class="bridge-buttons">
-                <button type="button" class="plain-button" data-bridge-play>Play</button>
-                <button type="button" class="plain-button" data-bridge-speed>Speed · 1×</button>
-                <button type="button" class="plain-button" data-bridge-previous>Previous</button>
-                <button type="button" class="plain-button" data-bridge-next>Next</button>
+                <button type="button" class="plain-button icon-button" data-bridge-previous aria-label="Previous" title="Previous">&#9198;&#xFE0E;</button>
+                <button type="button" class="plain-button icon-button" data-bridge-play aria-label="Play" title="Play">&#9654;&#xFE0E;</button>
+                <button type="button" class="plain-button icon-button" data-bridge-next aria-label="Next" title="Next">&#9197;&#xFE0E;</button>
+                <button type="button" class="plain-button" data-bridge-speed aria-label="Playback speed: 1×" title="Playback speed: 1×">1×</button>
               </div>
               <div class="depth">
                 <label for="bridge-timeline">Cycle position <output for="bridge-timeline" data-bridge-clock></output></label>
@@ -183,33 +244,95 @@
               </div>
             </div>
             <div class="bridge-events">
-              <button type="button" class="plain-button" data-bridge-dock-jump>Jump to docking</button>
-              <button type="button" class="plain-button" data-bridge-alignment-jump>Jump to alignment</button>
-              <p data-bridge-note>Local motion model · 16 simulated minutes per shift</p>
+              <button type="button" class="plain-button" data-bridge-dock-jump>Next dock</button>
+              <button type="button" class="plain-button" data-bridge-alignment-jump>24h alignment</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="inspector-modal settings-modal" data-settings-modal hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <div class="inspector settings-dialog">
+            <div class="inspector-titlebar">
+              <h2 id="settings-title">Settings</h2>
+              <button type="button" class="plain-button inspector-close" data-settings-close aria-label="Close settings">[×]</button>
+            </div>
+            <div class="inspector-body settings-body">
+              <div class="settings-section">
+                <span class="settings-section-label">Display &amp; Survey</span>
+                <div class="settings-grid">
+                  <button type="button" class="plain-button" data-wireframe aria-pressed="false" disabled>Wireframe</button>
+                  <button type="button" class="plain-button" data-hazard-scan aria-pressed="false" disabled>Hazard scan</button>
+                  <button type="button" class="plain-button" data-presentation disabled>Play presentation</button>
+                  <button type="button" class="plain-button" data-fullscreen aria-controls="cube-viewer" disabled>Full screen</button>
+                  <button type="button" class="plain-button" data-touch-toggle aria-pressed="false" title="Cycle on-screen touch First-person controls: Auto (coarse pointer) → On → Off">Touch HUD: Auto</button>
+                </div>
+              </div>
+              <div class="settings-section">
+                <span class="settings-section-label">Tools &amp; Sharing</span>
+                <div class="settings-grid">
+                  <button type="button" class="plain-button" data-route-toggle aria-expanded="false" title="Recorded route and ghost replay">Route</button>
+                  <button type="button" class="plain-button" data-scratchpad-toggle aria-expanded="false" title="Prime-factoring scratchpad (N)">Notes (N)</button>
+                  <button type="button" class="plain-button" data-copy-link title="Copy shareable link to current view">Copy link</button>
+                </div>
+              </div>
+              <div class="settings-section">
+                <span class="settings-section-label">Challenge Modes</span>
+                <div class="settings-grid">
+                  <button type="button" class="plain-button" data-survival-toggle aria-pressed="false" title="Toggle spoiler-free Survival mode (First person only, no trap hints)">Survival</button>
+                  <button type="button" class="plain-button" data-ironman-toggle aria-pressed="false" title="Cycle Ironman permadeath: Off → Reset to (13, 19, 16) → Reset to random safe room">Ironman</button>
+                  <button type="button" class="plain-button" data-exit-mode-toggle aria-pressed="false" title="Switch between 6-Exit Patrol (all 6 face centers) and Canon 1-Exit (+Y face only, per film)">Exits: 6-Exit Patrol</button>
+                </div>
+                <div class="seed-row">
+                  <input type="text" class="seed-input" data-seed-input maxlength="24" placeholder="Canon (default)" autocomplete="off" spellcheck="false" aria-label="Cube challenge seed">
+                  <button type="button" class="plain-button" data-seed-apply>Apply</button>
+                  <button type="button" class="plain-button" data-seed-daily title="Load today's UTC Daily Cube challenge">Daily</button>
+                  <button type="button" class="plain-button" data-seed-reset title="Return to canonical Cube">Canon</button>
+                </div>
+                <p class="sandbox-note" data-seed-status hidden></p>
+              </div>
+              <div class="settings-section">
+                <span class="settings-section-label">Trap Sandbox</span>
+                <div class="sandbox-row">
+                  <select class="sandbox-select" data-sandbox-trap aria-label="Select trap to preview" disabled></select>
+                  <button type="button" class="plain-button" data-sandbox-enter title="Enter a chamber armed with this trap on its safe threshold" disabled>Enter</button>
+                  <button type="button" class="plain-button" data-sandbox-trigger title="Enter and trigger this trap immediately" disabled>Trigger</button>
+                </div>
+                <p class="sandbox-note" data-sandbox-note hidden>Disabled in Survival and Ironman modes.</p>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <aside class="inspector" aria-labelledby="inspector-title">
-        <div>
-          <h2 id="inspector-title">Room analysis</h2>
-          <p class="room-source" data-source>Design reference example</p>
+      <div class="inspector-modal" data-inspector-modal hidden role="dialog" aria-modal="true" aria-labelledby="inspector-title">
+        <div class="inspector">
+          <div class="inspector-titlebar">
+            <h2 id="inspector-title">Room analysis</h2>
+            <button type="button" class="plain-button inspector-close" data-inspector-close aria-label="Close room analysis">[×]</button>
+          </div>
+          <div class="inspector-body">
+            <p class="room-source" data-source>Design reference example</p>
+            <table class="room-math" data-room aria-live="polite" aria-atomic="true">
+              <thead><tr><th scope="col">Axis</th><th scope="col">Hatch code</th><th scope="col">Origin</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">X</th><td><span data-code>517</span><small data-sum>5 + 1 + 7</small><small class="factor-note" data-factors>11 × 47</small></td><td class="coordinate" data-coordinate>13</td></tr>
+                <tr><th scope="row">Y</th><td><span data-code>478</span><small data-sum>4 + 7 + 8</small><small class="factor-note" data-factors>2 × 239</small></td><td class="coordinate" data-coordinate>19</td></tr>
+                <tr><th scope="row">Z</th><td><span data-code>565</span><small data-sum>5 + 6 + 5</small><small class="factor-note" data-factors>5 × 113</small></td><td class="coordinate" data-coordinate>16</td></tr>
+              </tbody>
+            </table>
+            <div class="room-route">
+              <span class="room-route-label">Decoded cyclic path</span>
+              <p class="room-route-slots" data-decoded-path></p>
+              <p class="room-exit-clue" data-exit-clue hidden></p>
+            </div>
+            <div class="room-controls">
+              <p class="room-hazard" data-hazard-status data-trapped="false">Safe · no prime power</p>
+              <p class="room-size"><span>Interior</span><strong data-room-size>14 × 14 × 14 ft</strong></p>
+              <button class="enter" type="button" data-inspect-enter>Enter selected room</button>
+            </div>
+          </div>
         </div>
-        <table class="room-math" data-room aria-live="polite" aria-atomic="true">
-          <thead><tr><th scope="col">Axis</th><th scope="col">Hatch code</th><th scope="col">Origin</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">X</th><td><span data-code>517</span><small data-sum>5 + 1 + 7</small><small class="factor-note" data-factors>11 × 47</small></td><td class="coordinate" data-coordinate>13</td></tr>
-            <tr><th scope="row">Y</th><td><span data-code>478</span><small data-sum>4 + 7 + 8</small><small class="factor-note" data-factors>2 × 239</small></td><td class="coordinate" data-coordinate>19</td></tr>
-            <tr><th scope="row">Z</th><td><span data-code>565</span><small data-sum>5 + 6 + 5</small><small class="factor-note" data-factors>5 × 113</small></td><td class="coordinate" data-coordinate>16</td></tr>
-          </tbody>
-        </table>
-        <div class="room-controls">
-          <p class="room-hazard" data-hazard-status data-trapped="false">Safe · no prime power</p>
-          <p class="room-size"><span>Interior</span><strong data-room-size>14 × 14 × 14 ft</strong></p>
-          <button class="enter" type="button" data-inspect-enter>Enter selected room</button>
-        </div>
-      </aside>
+      </div>
     </section>
 
     <details class="model-notes">
@@ -230,6 +353,27 @@
         </section>
       </div>
     </details>
-  </main>
+        </main>
+      </div>
+
+      <footer class="crt-bezel-bar" aria-label="Monitor hardware controls">
+        <div class="crt-bezel-brand">
+          <span class="crt-model">CUBE RESEARCH // TERMINAL CRT-87B</span>
+          <span class="crt-leds" aria-hidden="true">
+            <span class="crt-led crt-led-pwr"><i></i>PWR</span>
+            <span class="crt-led crt-led-sync"><i></i>SYNC</span>
+          </span>
+        </div>
+        <div class="crt-controls">
+          <div class="phosphor-group" role="group" aria-label="Monitor phosphor">
+            <button type="button" data-phosphor-option="green" aria-pressed="true" title="P31 Green phosphor">GRN</button>
+            <button type="button" data-phosphor-option="amber" aria-pressed="false" title="P3 Amber phosphor">AMB</button>
+            <button type="button" data-phosphor-option="blue" aria-pressed="false" title="P11 Blue phosphor">BLU</button>
+          </div>
+          <button type="button" class="plain-button crt-audio-btn" data-audio-toggle aria-pressed="true">Audio: On</button>
+        </div>
+      </footer>
+    </div>
+  </div>
 </body>
 </html>

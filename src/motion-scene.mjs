@@ -5,7 +5,7 @@ import { createAllExitHatches, createOuterShell } from './outer-shell.mjs';
 import { BRIDGE_SLOTS, CYCLE_SHIFTS, dockedExitAtShift } from './bridge-cycle.mjs';
 import { createLatticeMotion, slotCoordinates } from './lattice-motion.mjs';
 import {
-  attachInstanceGlow, createAtmosphericDust, createInstancedGlowMaterial, createPodMaps
+  attachInstanceGlow, createAtmosphericDust, createCinematicHullMaps, createInstancedGlowMaterial, createPodMaps
 } from './cinema.mjs';
 
 const RESTING_GLOW = 0.22;
@@ -24,12 +24,35 @@ export function createMotionScene(T, cinema = null) {
   camera.position.set(675, 440, 900);
   camera.lookAt(0, 0, 0);
   const sectionCamera = camera.clone();
+  const cinemaCam = new T.PerspectiveCamera(46, 1, 2, 3600);
+  let cinemaInitialized = false;
+  let cinemaAz = 0.38;
+  let cinemaEl = 0.30;
+  let lastCinemaCycleAt = -1;
+  const followCam = new T.PerspectiveCamera(48, 1, 1, 3200);
+  const followPos = new T.Vector3();
+  const followLook = new T.Vector3();
+  const followDesiredPos = new T.Vector3();
+  const followDesiredLook = new T.Vector3();
+  const bridgeWorld = new T.Vector3();
+  const radialOut = new T.Vector3();
+  const followUp = new T.Vector3(0, 1, 0);
+  const followSide = new T.Vector3(1, 0, 0);
+  const followLift = new T.Vector3(0, 1, 0);
+  const followCamUp = new T.Vector3(0, 1, 0);
+  const followViewDir = new T.Vector3();
+  let followInitialized = false;
+  let lastFollowCycleAt = -1;
 
+  const hemi = new T.HemisphereLight('#bfeef4', '#1a2a33', 1.1);
   const lamp = new T.DirectionalLight('#dcffff', 2.35);
   lamp.position.set(420, 620, 380);
   const rim = new T.DirectionalLight('#f2b464', 1.15);
   rim.position.set(-520, -180, -420);
-  scene.add(new T.HemisphereLight('#bfeef4', '#1a2a33', 1.1), lamp, rim);
+  const rimFill = new T.DirectionalLight('#6cb8ff', 0);
+  rimFill.position.set(-480, 340, 460);
+  const bridgeLight = new T.PointLight('#ffaa48', 0, 260, 1.4);
+  scene.add(hemi, lamp, rim, rimFill, bridgeLight);
 
   const edge = new T.BoxGeometry(LATTICE_SIZE_FEET, LATTICE_SIZE_FEET, LATTICE_SIZE_FEET);
   const envelope = new T.LineSegments(new T.EdgesGeometry(edge), new T.LineDashedMaterial({
@@ -46,6 +69,7 @@ export function createMotionScene(T, cinema = null) {
   scene.add(wholeView);
 
   const podMaps = cinema?.podMaps ?? createPodMaps(T);
+  const hullMaps = createCinematicHullMaps(T);
   const podMaterial = createInstancedGlowMaterial(T, {
     map: podMaps.map,
     emissiveMap: podMaps.emissiveMap,
@@ -54,6 +78,16 @@ export function createMotionScene(T, cinema = null) {
     bumpScale: 0.14,
     metalness: 0.62,
     roughness: 0.44
+  });
+  const hullMaterial = createInstancedGlowMaterial(T, {
+    map: hullMaps.map,
+    emissiveMap: hullMaps.emissiveMap,
+    roughnessMap: hullMaps.roughnessMap,
+    bumpMap: hullMaps.bumpMap,
+    bumpScale: 0.62,
+    metalness: 0.80,
+    roughness: 0.34,
+    envMapIntensity: 1.55
   });
 
   const size = ROOM_SIZE_FEET * .93;
@@ -266,16 +300,20 @@ export function createMotionScene(T, cinema = null) {
     if (index !== undefined) focusRooms.setMatrixAt(index, matrix.makeTranslation(center.x, center.y, center.z));
   }
 
+  const sectionCenter = new T.Vector3();
+  const sectionViewOffset = new T.Vector3();
+
   function frameSection({axis, layer}) {
     const coordinate = Array(3).fill((SIDE + 1) / 2);
     coordinate[axis] = layer;
-    const center = new T.Vector3(...roomCenterFeet(coordinate));
+    sectionCenter.set(...roomCenterFeet(coordinate));
     const horizontal = axis === 2;
-    const view = horizontal ? new T.Vector3(350, 760, 500) : new T.Vector3(770, 255, 330);
-    sectionCamera.position.copy(center).add(view);
-    sectionCamera.lookAt(center);
+    if (horizontal) sectionViewOffset.set(350, 760, 500);
+    else sectionViewOffset.set(770, 255, 330);
+    sectionCamera.position.copy(sectionCenter).add(sectionViewOffset);
+    sectionCamera.lookAt(sectionCenter);
     const normal = worldAxis(axis);
-    sectionGrid.position.copy(center).setComponent(normal, center.getComponent(normal) - size / 2);
+    sectionGrid.position.copy(sectionCenter).setComponent(normal, sectionCenter.getComponent(normal) - size / 2);
     sectionGrid.rotation.z = horizontal ? 0 : Math.PI / 2;
   }
 
@@ -341,44 +379,74 @@ export function createMotionScene(T, cinema = null) {
     return sectionSlides.length;
   }
 
-  function render(renderer, shift, fraction, section, time = 0, { orbit = false, resetCamera = false, cycleAt, wireframe = false, focusExit = false } = {}) {
+  function render(renderer, shift, fraction, section, time = 0, { orbit = false, resetCamera = false, cycleAt, wireframe = false, focusExit = false, followBridge = false, cinematic = false, userCamera = null } = {}) {
     wholeView.visible = !section;
     sectionView.visible = Boolean(section);
     if (section) {
+      followInitialized = false;
+      cinemaInitialized = false;
+      bridgeLight.intensity = 0;
+      rimFill.intensity = 0;
+      lamp.intensity = 2.35;
+      rim.intensity = 1.15;
+      hemi.intensity = 1.1;
       return renderSection(renderer, shift, fraction, section, time);
     }
-    const mode = wireframe ? (focusExit ? 'focus' : 'wireframe') : 'solid';
-    if (mode === 'focus') {
-      const az = 0.14;
-      const el = 0.20;
-      const radius = 1210;
-      camera.position.set(
-        Math.sin(az) * Math.cos(el) * radius,
-        Math.sin(el) * radius,
-        Math.cos(az) * Math.cos(el) * radius
-      );
-      camera.lookAt(0, 0, 0);
-    } else if (resetCamera) {
-      camera.position.set(675, 440, 900);
-      camera.lookAt(0, 0, 0);
-    } else if (orbit) {
-      const progress = (cycleAt ?? (shift + fraction)) / CYCLE_SHIFTS;
-      const az = 0.65 - 2 * Math.PI * progress;
-      const el = 0.38 + 0.10 * Math.sin(2 * Math.PI * progress);
-      const radius = 1210;
-      camera.position.set(
-        Math.sin(az) * Math.cos(el) * radius,
-        Math.sin(el) * radius,
-        Math.cos(az) * Math.cos(el) * radius
-      );
-      camera.lookAt(0, 0, 0);
+    const mode = cinematic ? 'cinematic' : (wireframe ? (focusExit ? 'focus' : 'wireframe') : 'solid');
+    if (cinematic) {
+      followInitialized = false;
+      lamp.intensity = 3.2;
+      rim.intensity = 2.2;
+      rimFill.intensity = 1.85;
+      hemi.intensity = 1.35;
+      bridgeLight.intensity = 520;
+    } else {
+      cinemaInitialized = false;
+      lamp.intensity = 2.35;
+      rim.intensity = 1.15;
+      rimFill.intensity = 0;
+      hemi.intensity = 1.1;
+      bridgeLight.intensity = 0;
+      if (!followBridge) {
+        followInitialized = false;
+        if (mode === 'focus') {
+          const progress = (cycleAt ?? (shift + fraction)) / CYCLE_SHIFTS;
+          const az = orbit ? 0.14 - 2 * Math.PI * progress : 0.14;
+          const el = orbit ? 0.24 + 0.10 * Math.sin(2 * Math.PI * progress) : 0.20;
+          const radius = 1210;
+          camera.position.set(
+            Math.sin(az) * Math.cos(el) * radius,
+            Math.sin(el) * radius,
+            Math.cos(az) * Math.cos(el) * radius
+          );
+          camera.lookAt(0, 0, 0);
+        } else if (resetCamera) {
+          camera.position.set(675, 440, 900);
+          camera.lookAt(0, 0, 0);
+        } else if (orbit) {
+          const progress = (cycleAt ?? (shift + fraction)) / CYCLE_SHIFTS;
+          const az = 0.65 - 2 * Math.PI * progress;
+          const el = 0.38 + 0.10 * Math.sin(2 * Math.PI * progress);
+          const radius = 1210;
+          camera.position.set(
+            Math.sin(az) * Math.cos(el) * radius,
+            Math.sin(el) * radius,
+            Math.cos(az) * Math.cos(el) * radius
+          );
+          camera.lookAt(0, 0, 0);
+        }
+      }
     }
-    rooms.visible = mode === 'solid';
-    latticeWire.visible = mode !== 'solid';
+    const targetRoomsMat = cinematic ? hullMaterial : podMaterial;
+    if (rooms.material !== targetRoomsMat) rooms.material = targetRoomsMat;
+    rooms.visible = mode === 'solid' || mode === 'cinematic';
+    latticeWire.visible = mode === 'wireframe' || mode === 'focus';
     activeRooms.visible = mode === 'wireframe';
     focusRooms.visible = mode === 'focus';
-    exitLoopGroup.visible = mode !== 'solid';
+    exitLoopGroup.visible = mode === 'wireframe' || mode === 'focus';
     bridgeCircuitLine.visible = mode !== 'solid';
+    bridgeCircuitLine.material.opacity = cinematic ? 0.14 : 0.26;
+    envelope.material.opacity = cinematic ? 0.28 : 0.55;
     if (mode !== renderedMode) {
       renderedShift = undefined;
       renderedMode = mode;
@@ -466,8 +534,121 @@ export function createMotionScene(T, cinema = null) {
         chevron.material.opacity = Math.sin(Math.PI * phase);
       }
     }
+    if (followBridge || cinematic) {
+      const bridgeMove = nextMoves.find(({room}) => room === bridgeId);
+      if (bridgeMove) {
+        bridgeWorld.copy(point(bridgeMove.from)).lerp(point(bridgeMove.to), fraction);
+      } else {
+        bridgeWorld.copy(point(states[shift][bridgeId]));
+      }
+    }
+    if (cinematic) {
+      radialOut.copy(bridgeWorld);
+      if (radialOut.lengthSq() > 1e-4) radialOut.normalize();
+      bridgeLight.position.copy(bridgeWorld).addScaledVector(radialOut, 12);
+
+      const cycleAtValue = cycleAt ?? (shift + fraction);
+      const progress = cycleAtValue / CYCLE_SHIFTS;
+      let radius;
+      if (userCamera) {
+        cinemaAz = userCamera.az;
+        cinemaEl = userCamera.el;
+        radius = userCamera.dist;
+        cinemaInitialized = true;
+      } else {
+        if (cycleAtValue < lastCinemaCycleAt - 1) cinemaInitialized = false;
+        lastCinemaCycleAt = cycleAtValue;
+
+        const horiz = Math.hypot(bridgeWorld.x, bridgeWorld.z);
+        const targetAz = horiz > 24 ? Math.atan2(bridgeWorld.x, bridgeWorld.z) + 0.38 : cinemaAz;
+        const targetEl = T.MathUtils.clamp(0.26 + (bridgeWorld.y / 250) * 0.34, -0.20, 0.58);
+        if (!cinemaInitialized || !orbit) {
+          cinemaAz = targetAz;
+          cinemaEl = targetEl;
+          cinemaInitialized = true;
+        } else {
+          const azDelta = Math.atan2(Math.sin(targetAz - cinemaAz), Math.cos(targetAz - cinemaAz));
+          cinemaAz += azDelta * 0.032;
+          cinemaEl = T.MathUtils.lerp(cinemaEl, targetEl, 0.035);
+        }
+        radius = T.MathUtils.lerp(1060, 960, Math.sin(Math.PI * progress));
+      }
+      const panX = userCamera?.panX ?? 0;
+      const panY = userCamera?.panY ?? 0;
+      const panZ = userCamera?.panZ ?? 0;
+      cinemaCam.position.set(
+        panX + Math.sin(cinemaAz) * Math.cos(cinemaEl) * radius,
+        panY + Math.sin(cinemaEl) * radius,
+        panZ + Math.cos(cinemaAz) * Math.cos(cinemaEl) * radius
+      );
+      cinemaCam.lookAt(panX, panY, panZ);
+    }
+    if (followBridge) {
+      const cycleAtValue = cycleAt ?? (shift + fraction);
+      const cycleProgress = cycleAtValue / CYCLE_SHIFTS;
+      if (resetCamera || cycleAtValue < lastFollowCycleAt - 1) followInitialized = false;
+      lastFollowCycleAt = cycleAtValue;
+
+      radialOut.copy(bridgeWorld);
+      if (radialOut.lengthSq() < 1e-4) radialOut.set(0, 0, 1);
+      else radialOut.normalize();
+
+      if (!followInitialized) {
+        if (Math.abs(radialOut.y) > 0.9) followSide.set(1, 0, 0);
+        else followSide.crossVectors(followUp, radialOut).normalize();
+        followSide.addScaledVector(radialOut, -followSide.dot(radialOut)).normalize();
+        followLift.crossVectors(radialOut, followSide).normalize();
+        followCamUp.copy(followUp);
+      } else {
+        // Continuous parallel transport avoids pole flips when crossing +Y and -Y faces
+        followSide.addScaledVector(radialOut, -followSide.dot(radialOut)).normalize();
+        followLift.crossVectors(radialOut, followSide).normalize();
+      }
+
+      let dist = 230;
+      let side = 42 * Math.cos(cycleProgress * Math.PI * 2);
+      let lift = 52 + 16 * Math.sin(cycleProgress * Math.PI * 3);
+      if (cycleProgress < 0.14) {
+        const t = T.MathUtils.smoothstep(cycleProgress, 0, 0.14);
+        dist = T.MathUtils.lerp(560, 230, t);
+        side = T.MathUtils.lerp(180, side, t);
+        lift = T.MathUtils.lerp(140, lift, t);
+      } else if (cycleProgress > 0.86) {
+        const t = T.MathUtils.smoothstep(cycleProgress, 0.86, 1.0);
+        dist = T.MathUtils.lerp(230, 265, t);
+        side = T.MathUtils.lerp(side, 78, t);
+        lift = T.MathUtils.lerp(lift, 54, t);
+      }
+      followDesiredPos.copy(bridgeWorld)
+        .addScaledVector(radialOut, dist)
+        .addScaledVector(followSide, side)
+        .addScaledVector(followLift, lift);
+      followDesiredLook.copy(bridgeWorld).multiplyScalar(0.76);
+      if (!followInitialized) {
+        followPos.copy(followDesiredPos);
+        followLook.copy(followDesiredLook);
+        followInitialized = true;
+      } else {
+        followPos.lerp(followDesiredPos, 0.055);
+        followLook.lerp(followDesiredLook, 0.075);
+      }
+      followViewDir.subVectors(followLook, followPos).normalize();
+      if (Math.abs(followViewDir.y) < 0.82) followCamUp.lerp(followUp, 0.04);
+      followCamUp.addScaledVector(followViewDir, -followCamUp.dot(followViewDir)).normalize();
+      followCam.up.copy(followCamUp);
+      followCam.position.copy(followPos);
+      followCam.lookAt(followLook);
+    }
     dust.rotation.y = time * 0.000012;
-    renderFrame(renderer, scene, camera, time, {
+    const renderCam = cinematic ? cinemaCam : (followBridge ? followCam : camera);
+    renderFrame(renderer, scene, renderCam, time, cinematic ? {
+      bloom: open ? 0.54 : 0.44,
+      streak: open ? 0.28 : 0.20,
+      chromatic: 0.0014,
+      vignette: 0.34,
+      grain: 0.018,
+      phosphorMix: 0
+    } : {
       bloom: open ? 0.56 : 0.42,
       streak: open ? 0.24 : 0.14,
       vignette: 0.28
@@ -484,9 +665,16 @@ export function createMotionScene(T, cinema = null) {
       camera.top = halfHeight;
       camera.bottom = -halfHeight;
       camera.updateProjectionMatrix();
+      cinemaCam.aspect = aspect;
+      cinemaCam.updateProjectionMatrix();
+      followCam.aspect = aspect;
+      followCam.updateProjectionMatrix();
     },
     survey(shift) {
       return {scheduled: (schedule[shift + 1] ?? []).length, moved: chambersMoved[shift], roomCount, movingCount};
+    },
+    setExitMode(mode) {
+      exits.setExitMode?.(mode);
     }
   };
 }

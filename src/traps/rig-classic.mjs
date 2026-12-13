@@ -1,0 +1,1099 @@
+import { HALF, TRAP_CUTSCENE_TIMING, clamp01, lerp, smooth01 } from './shared.mjs';
+
+export function createClassicTraps(T, { root, trapLight, maps }) {
+  const { puffMap, flameSpriteMap, smokeSpriteMap, dropletSpriteMap } = maps;
+  const up = new T.Vector3(0, 1, 0);
+  const orbCenterY = 0.35;
+
+  // 1. FERROFLUID SEA-URCHIN ANOMALY (dormant hovering orb -> acoustic burst of 72 radial spikes)
+  const wireGroup = new T.Group();
+  wireGroup.visible = false;
+
+  const ferroMat = new T.MeshStandardMaterial({
+    color: '#080a0e',
+    emissive: new T.Color('#0c1e2e'),
+    emissiveIntensity: 0.45,
+    metalness: 0.96,
+    roughness: 0.08
+  });
+  const orbGeo = new T.IcosahedronGeometry(0.95, 3);
+  const orbPosAttr = orbGeo.attributes.position;
+  const orbBasePos = new Float32Array(orbPosAttr.array);
+  const ferroOrb = new T.Mesh(orbGeo, ferroMat);
+  ferroOrb.position.set(0, orbCenterY, 0);
+  ferroOrb.castShadow = true;
+  wireGroup.add(ferroOrb);
+
+  const ferroDropCount = 18;
+  const ferroDropInst = new T.InstancedMesh(new T.SphereGeometry(0.11, 10, 8), ferroMat, ferroDropCount);
+  const ferroDropAngles = new Float32Array(ferroDropCount);
+  const ferroDropTilt = new Float32Array(ferroDropCount);
+  const ferroDropDist = new Float32Array(ferroDropCount);
+  for (let i = 0; i < ferroDropCount; i++) {
+    ferroDropAngles[i] = (i / ferroDropCount) * Math.PI * 2;
+    ferroDropTilt[i] = ((i * 1.618) % 1) * Math.PI - Math.PI * 0.5;
+    ferroDropDist[i] = 1.35 + (i % 4) * 0.18;
+  }
+  wireGroup.add(ferroDropInst);
+
+  const ferroSpikeCount = 72;
+  const ferroSpikeMat = new T.MeshStandardMaterial({
+    color: '#0a0d12',
+    emissive: new T.Color('#14344c'),
+    emissiveIntensity: 0.35,
+    metalness: 0.98,
+    roughness: 0.08
+  });
+  const ferroSpikeGeo = new T.ConeGeometry(0.065, 1.0, 6);
+  ferroSpikeGeo.translate(0, 0.5, 0);
+  const ferroSpikeInst = new T.InstancedMesh(ferroSpikeGeo, ferroSpikeMat, ferroSpikeCount);
+  ferroSpikeInst.castShadow = true;
+  ferroSpikeInst.visible = false;
+  wireGroup.add(ferroSpikeInst);
+
+  const ferroSpikeMeta = [];
+  const ferroMat4 = new T.Matrix4();
+  const ferroPos = new T.Vector3();
+  const ferroQuat = new T.Quaternion();
+  const ferroScale = new T.Vector3();
+  const ferroDir = new T.Vector3();
+  let frSeed = 31415;
+  const frRand = () => {
+    frSeed = (frSeed * 16807) % 2147483647;
+    return (frSeed - 1) / 2147483646;
+  };
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < ferroSpikeCount; i++) {
+    const y = 1 - (i / (ferroSpikeCount - 1)) * 2;
+    const rad = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = goldenAngle * i;
+    ferroDir.set(Math.cos(theta) * rad, y, Math.sin(theta) * rad).normalize();
+    ferroQuat.setFromUnitVectors(up, ferroDir);
+    ferroSpikeMeta.push({
+      qx: ferroQuat.x,
+      qy: ferroQuat.y,
+      qz: ferroQuat.z,
+      qw: ferroQuat.w,
+      len: 6.8 + frRand() * 3.8,
+      radScale: 0.72 + frRand() * 0.75,
+      stagger: frRand(),
+      ext: 0
+    });
+  }
+
+  const shockRingMat = new T.MeshBasicMaterial({
+    color: new T.Color().setRGB(0.8, 2.2, 2.6),
+    transparent: true,
+    opacity: 0,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const shockRing = new T.Mesh(new T.RingGeometry(0.85, 1.15, 36), shockRingMat);
+  shockRing.position.set(0, orbCenterY, 0);
+  shockRing.rotation.x = -Math.PI / 2;
+  shockRing.visible = false;
+  wireGroup.add(shockRing);
+
+  const wireGlintCount = 48;
+  const wireGlintPos = new Float32Array(wireGlintCount * 3);
+  const wireGlintDir = new Float32Array(wireGlintCount * 3);
+  const wireGlintPhase = new Float32Array(wireGlintCount);
+  let wgSeed = 3137;
+  const wgRand = () => {
+    wgSeed = (wgSeed * 16807) % 2147483647;
+    return (wgSeed - 1) / 2147483646;
+  };
+  for (let i = 0; i < wireGlintCount; i++) {
+    const theta = wgRand() * Math.PI * 2;
+    const phi = Math.acos(2 * wgRand() - 1);
+    const dx = Math.sin(phi) * Math.cos(theta);
+    const dy = Math.cos(phi);
+    const dz = Math.sin(phi) * Math.sin(theta);
+    wireGlintDir[i * 3] = dx;
+    wireGlintDir[i * 3 + 1] = dy;
+    wireGlintDir[i * 3 + 2] = dz;
+    wireGlintPhase[i] = wgRand();
+    const reach = 1.1 + wgRand() * 4.4;
+    wireGlintPos[i * 3] = dx * reach;
+    wireGlintPos[i * 3 + 1] = orbCenterY + dy * reach * 0.72;
+    wireGlintPos[i * 3 + 2] = dz * reach;
+  }
+  const wireGlintGeo = new T.BufferGeometry();
+  const wireGlintAttr = new T.BufferAttribute(wireGlintPos, 3);
+  wireGlintGeo.setAttribute('position', wireGlintAttr);
+  const wireGlintPoints = new T.Points(wireGlintGeo, new T.PointsMaterial({
+    color: '#e8f9ff',
+    size: 0.34,
+    map: puffMap,
+    transparent: true,
+    opacity: 0,
+    blending: T.AdditiveBlending,
+    depthWrite: false
+  }));
+  wireGlintPoints.visible = false;
+  wireGlintPoints.frustumCulled = false;
+  wireGroup.add(wireGlintPoints);
+  root.add(wireGroup);
+
+  function updateFerroOrbAndDroplets(tNow, amp, hoverY, tight, dropScale = 1.0, offsetX = 0, offsetZ = 0) {
+    ferroOrb.position.set(offsetX, hoverY, offsetZ);
+    const arr = orbPosAttr.array;
+    for (let i = 0; i < arr.length; i += 3) {
+      const bx = orbBasePos[i];
+      const by = orbBasePos[i + 1];
+      const bz = orbBasePos[i + 2];
+      const ripple = 1.0 + amp * Math.sin(bx * 6.5 + tNow * 7.2) * Math.cos(by * 5.8 - tNow * 6.1) * Math.sin(bz * 6.2 + tNow * 5.4);
+      arr[i] = bx * ripple;
+      arr[i + 1] = by * ripple;
+      arr[i + 2] = bz * ripple;
+    }
+    orbPosAttr.needsUpdate = true;
+
+    for (let i = 0; i < ferroDropCount; i++) {
+      const ang = ferroDropAngles[i] + tNow * (0.9 + (i % 3) * 0.35);
+      const dist = ferroDropDist[i] * tight;
+      const tilt = ferroDropTilt[i];
+      const cx = offsetX + Math.cos(ang) * Math.cos(tilt) * dist;
+      const cy = hoverY + Math.sin(tilt + tNow * 0.6) * dist * 0.55;
+      const cz = offsetZ + Math.sin(ang) * Math.cos(tilt) * dist;
+      ferroPos.set(cx, cy, cz);
+      ferroQuat.set(0, 0, 0, 1);
+      ferroScale.setScalar(dropScale * (0.75 + 0.35 * Math.sin(tNow * 4 + i)));
+      ferroMat4.compose(ferroPos, ferroQuat, ferroScale);
+      ferroDropInst.setMatrixAt(i, ferroMat4);
+    }
+    ferroDropInst.instanceMatrix.needsUpdate = true;
+  }
+
+  function writeFerroSpikes(hoverY, offsetX = 0, offsetZ = 0) {
+    ferroPos.set(offsetX, hoverY, offsetZ);
+    for (let i = 0; i < ferroSpikeCount; i++) {
+      const m = ferroSpikeMeta[i];
+      ferroQuat.set(m.qx, m.qy, m.qz, m.qw);
+      ferroScale.set(m.radScale, Math.max(0.005, m.ext * m.len), m.radScale);
+      ferroMat4.compose(ferroPos, ferroQuat, ferroScale);
+      ferroSpikeInst.setMatrixAt(i, ferroMat4);
+    }
+    ferroSpikeInst.instanceMatrix.needsUpdate = true;
+  }
+
+  // 2. FLAMETHROWER JETS & 3. ACID SPRAY (shared 8 corner nozzle housings)
+  const cornerVectors = [];
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        cornerVectors.push(new T.Vector3(sx, sy, sz));
+      }
+    }
+  }
+  const negYAxis = new T.Vector3(0, -1, 0);
+  const aimScratchDir = new T.Vector3();
+  const aimScratchQuat = new T.Quaternion();
+  const cornerBasePos = cornerVectors.map(dir => dir.clone().multiplyScalar(HALF - 0.48));
+  const cornerAimDirs = cornerVectors.map(dir => dir.clone().negate().normalize());
+
+  const flameGroup = new T.Group();
+  flameGroup.visible = false;
+  const nozzleMat = new T.MeshStandardMaterial({ color: '#2b2421', metalness: 0.78, roughness: 0.44 });
+  const pilotMat = new T.MeshBasicMaterial({ color: new T.Color().setRGB(2.2, 0.75, 0.16) });
+  const flameCoreMat = new T.MeshBasicMaterial({
+    color: new T.Color().setRGB(2.5, 1.55, 0.45),
+    transparent: true,
+    opacity: 0.72,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const nozzleGeo = new T.CylinderGeometry(0.18, 0.24, 0.58, 12);
+  const pilotGeo = new T.SphereGeometry(0.08, 8, 6);
+  const flameCoreGeo = new T.ConeGeometry(0.32, 3.8, 14, 1, true);
+  flameCoreGeo.translate(0, -1.9, 0);
+  const flameHousings = [];
+  const flameCones = [];
+  const flamePilots = [];
+  const cornerOrigins = [];
+  const cornerInwards = [];
+
+  for (let i = 0; i < cornerVectors.length; i++) {
+    const pos = cornerBasePos[i];
+    const inward = cornerAimDirs[i];
+    const q = new T.Quaternion().setFromUnitVectors(negYAxis, inward);
+
+    const housing = new T.Mesh(nozzleGeo, nozzleMat);
+    housing.position.copy(pos);
+    housing.quaternion.copy(q);
+    flameHousings.push(housing);
+    const pilot = new T.Mesh(pilotGeo, pilotMat);
+    pilot.position.copy(pos).addScaledVector(inward, 0.25);
+    flameGroup.add(housing, pilot);
+    flamePilots.push(pilot);
+
+    const coreOrigin = pos.clone().addScaledVector(inward, 0.28);
+    cornerOrigins.push(coreOrigin);
+    cornerInwards.push(inward);
+
+    const core = new T.Mesh(flameCoreGeo, flameCoreMat);
+    core.position.copy(coreOrigin);
+    core.quaternion.copy(q);
+    core.visible = false;
+    flameGroup.add(core);
+    flameCones.push({ core });
+  }
+
+  const flameJetCount = 220;
+  const flameJetPos = new Float32Array(flameJetCount * 3);
+  const flameJetPhase = new Float32Array(flameJetCount);
+  const flameJetSpeed = new Float32Array(flameJetCount);
+  const flameJetSpread = new Float32Array(flameJetCount * 2);
+  let fs = 5151;
+  const fRand = () => {
+    fs = (fs * 16807) % 2147483647;
+    return (fs - 1) / 2147483646;
+  };
+  for (let i = 0; i < flameJetCount; i++) {
+    flameJetPhase[i] = fRand();
+    flameJetSpeed[i] = 0.85 + fRand() * 0.75;
+    flameJetSpread[i * 2] = (fRand() - 0.5) * 2.2;
+    flameJetSpread[i * 2 + 1] = (fRand() - 0.5) * 2.2;
+  }
+  const flameJetGeo = new T.BufferGeometry();
+  const flameJetAttr = new T.BufferAttribute(flameJetPos, 3);
+  flameJetGeo.setAttribute('position', flameJetAttr);
+  const flameJetPoints = new T.Points(flameJetGeo, new T.PointsMaterial({
+    color: new T.Color().setRGB(2.4, 1.05, 0.26),
+    size: 1.55,
+    map: flameSpriteMap,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    blending: T.AdditiveBlending
+  }));
+  flameJetPoints.visible = false;
+  flameJetPoints.frustumCulled = false;
+  flameGroup.add(flameJetPoints);
+
+  const smokeCount = 90;
+  const smokePos = new Float32Array(smokeCount * 3);
+  const smokeBase = new Float32Array(smokeCount * 3);
+  for (let i = 0; i < smokeCount; i++) {
+    smokeBase[i * 3] = (fRand() - 0.5) * 10.5;
+    smokeBase[i * 3 + 1] = -HALF + 1.5 + fRand() * 6.0;
+    smokeBase[i * 3 + 2] = (fRand() - 0.5) * 10.5;
+  }
+  const smokeGeo = new T.BufferGeometry();
+  const smokeAttr = new T.BufferAttribute(smokePos, 3);
+  smokeGeo.setAttribute('position', smokeAttr);
+  const smokePoints = new T.Points(smokeGeo, new T.PointsMaterial({
+    color: '#2c2522',
+    size: 2.35,
+    map: smokeSpriteMap,
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false
+  }));
+  smokePoints.visible = false;
+  smokePoints.frustumCulled = false;
+  flameGroup.add(smokePoints);
+
+  const scorchMat = new T.MeshBasicMaterial({
+    color: new T.Color().setRGB(1.8, 0.42, 0.06),
+    transparent: true,
+    opacity: 0,
+    blending: T.AdditiveBlending,
+    depthWrite: false
+  });
+  const scorchFloor = new T.Mesh(new T.RingGeometry(0.4, 3.6, 28), scorchMat);
+  scorchFloor.rotation.x = -Math.PI / 2;
+  scorchFloor.position.set(0, -HALF + 0.03, 0);
+  scorchFloor.visible = false;
+  flameGroup.add(scorchFloor);
+
+  const scorchGlowCoreMat = new T.MeshBasicMaterial({
+    color: new T.Color().setRGB(2.4, 0.65, 0.14),
+    transparent: true,
+    opacity: 0,
+    blending: T.AdditiveBlending,
+    depthWrite: false
+  });
+  const scorchGlowCore = new T.Mesh(new T.CircleGeometry(2.8, 28), scorchGlowCoreMat);
+  scorchGlowCore.rotation.x = -Math.PI / 2;
+  scorchGlowCore.position.set(0, -HALF + 0.036, 0);
+  scorchGlowCore.visible = false;
+  flameGroup.add(scorchGlowCore);
+
+  const scorchGlowRingMat = new T.MeshBasicMaterial({
+    color: new T.Color().setRGB(1.8, 0.34, 0.06),
+    transparent: true,
+    opacity: 0,
+    blending: T.AdditiveBlending,
+    depthWrite: false
+  });
+  const scorchGlowRing = new T.Mesh(new T.RingGeometry(2.2, 4.4, 32), scorchGlowRingMat);
+  scorchGlowRing.rotation.x = -Math.PI / 2;
+  scorchGlowRing.position.set(0, -HALF + 0.034, 0);
+  scorchGlowRing.visible = false;
+  flameGroup.add(scorchGlowRing);
+
+  const emberCount = 160;
+  const emberPositions = new Float32Array(emberCount * 3);
+  const emberBase = new Float32Array(emberCount * 3);
+  let es = 4242;
+  const eRand = () => {
+    es = (es * 16807) % 2147483647;
+    return (es - 1) / 2147483646;
+  };
+  for (let i = 0; i < emberCount; i++) {
+    emberBase[i * 3] = (eRand() - 0.5) * 11.2;
+    emberBase[i * 3 + 1] = -HALF + 0.5 + eRand() * 10.5;
+    emberBase[i * 3 + 2] = (eRand() - 0.5) * 11.2;
+    emberPositions[i * 3] = emberBase[i * 3];
+    emberPositions[i * 3 + 1] = emberBase[i * 3 + 1];
+    emberPositions[i * 3 + 2] = emberBase[i * 3 + 2];
+  }
+  const emberGeo = new T.BufferGeometry();
+  const emberAttr = new T.BufferAttribute(emberPositions, 3);
+  emberGeo.setAttribute('position', emberAttr);
+  const emberPoints = new T.Points(emberGeo, new T.PointsMaterial({
+    color: new T.Color().setRGB(2.6, 1.35, 0.36),
+    size: 0.36,
+    map: puffMap,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: T.AdditiveBlending
+  }));
+  emberPoints.visible = false;
+  flameGroup.add(emberPoints);
+  root.add(flameGroup);
+
+  // 3. ACID SPRAY
+  const acidGroup = new T.Group();
+  acidGroup.visible = false;
+  const brassMat = new T.MeshStandardMaterial({ color: '#586245', metalness: 0.72, roughness: 0.42 });
+  const acidTipMat = new T.MeshBasicMaterial({ color: new T.Color().setRGB(0.65, 2.0, 0.35) });
+  const acidStreamMat = new T.MeshBasicMaterial({
+    color: new T.Color().setRGB(0.75, 2.35, 0.35),
+    transparent: true,
+    opacity: 0.62,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const acidStreamGeo = new T.CylinderGeometry(0.09, 0.19, 8.2, 10, 1, true);
+  acidStreamGeo.translate(0, -4.1, 0);
+  const acidHousings = [];
+  const acidStreams = [];
+  const acidTips = [];
+  for (let i = 0; i < cornerVectors.length; i++) {
+    const pos = cornerBasePos[i];
+    const inward = cornerAimDirs[i];
+    const q = new T.Quaternion().setFromUnitVectors(negYAxis, inward);
+
+    const housing = new T.Mesh(nozzleGeo, brassMat);
+    housing.position.copy(pos);
+    housing.quaternion.copy(q);
+    acidHousings.push(housing);
+    const tip = new T.Mesh(pilotGeo, acidTipMat);
+    tip.position.copy(pos).addScaledVector(inward, 0.26);
+    acidGroup.add(housing, tip);
+    acidTips.push(tip);
+
+    const stream = new T.Mesh(acidStreamGeo, acidStreamMat);
+    stream.position.copy(pos).addScaledVector(inward, 0.3);
+    stream.quaternion.copy(q);
+    stream.visible = false;
+    acidGroup.add(stream);
+    acidStreams.push(stream);
+  }
+
+  const acidDropCount = 240;
+  const acidDropPos = new Float32Array(acidDropCount * 3);
+  const acidDropPhase = new Float32Array(acidDropCount);
+  const acidDropSpeed = new Float32Array(acidDropCount);
+  const acidDropJitter = new Float32Array(acidDropCount * 3);
+  let vs = 7711;
+  const vRand = () => {
+    vs = (vs * 16807) % 2147483647;
+    return (vs - 1) / 2147483646;
+  };
+  for (let i = 0; i < acidDropCount; i++) {
+    acidDropPhase[i] = vRand();
+    acidDropSpeed[i] = 1.0 + vRand() * 0.7;
+    acidDropJitter[i * 3] = (vRand() - 0.5) * 2.2;
+    acidDropJitter[i * 3 + 1] = (vRand() - 0.5) * 1.4;
+    acidDropJitter[i * 3 + 2] = (vRand() - 0.5) * 2.2;
+  }
+  const acidDropGeo = new T.BufferGeometry();
+  const acidDropAttr = new T.BufferAttribute(acidDropPos, 3);
+  acidDropGeo.setAttribute('position', acidDropAttr);
+  const acidDropPoints = new T.Points(acidDropGeo, new T.PointsMaterial({
+    color: new T.Color().setRGB(0.85, 2.3, 0.38),
+    size: 0.44,
+    map: dropletSpriteMap,
+    transparent: true,
+    opacity: 0.90,
+    depthWrite: false,
+    blending: T.AdditiveBlending
+  }));
+  acidDropPoints.visible = false;
+  acidDropPoints.frustumCulled = false;
+  acidGroup.add(acidDropPoints);
+
+  const puddleMat = new T.MeshStandardMaterial({
+    color: '#488824',
+    emissive: new T.Color('#42c822'),
+    emissiveIntensity: 0.55,
+    metalness: 0.16,
+    roughness: 0.10,
+    transparent: true,
+    opacity: 0.84
+  });
+  const puddleGeo = new T.CircleGeometry(1.0, 20);
+  puddleGeo.rotateX(-Math.PI / 2);
+  const acidPuddleSpecs = [
+    [0, 0, 2.2],
+    [-2.8, 2.1, 1.45],
+    [2.6, -2.3, 1.60],
+    [-2.4, -2.9, 1.30],
+    [3.1, 2.5, 1.40]
+  ];
+  const acidPuddleMeshes = [];
+  for (const [px, pz, maxR] of acidPuddleSpecs) {
+    const pMesh = new T.Mesh(puddleGeo, puddleMat);
+    pMesh.position.set(px, -HALF + 0.03, pz);
+    pMesh.userData.maxR = maxR;
+    pMesh.visible = false;
+    acidGroup.add(pMesh);
+    acidPuddleMeshes.push(pMesh);
+  }
+
+  const acidBubbleCount = 72;
+  const acidBubblePos = new Float32Array(acidBubbleCount * 3);
+  const acidBubbleBase = new Float32Array(acidBubbleCount * 2);
+  const acidBubblePhase = new Float32Array(acidBubbleCount);
+  let abSeed = 6173;
+  const abRand = () => {
+    abSeed = (abSeed * 16807) % 2147483647;
+    return (abSeed - 1) / 2147483646;
+  };
+  for (let i = 0; i < acidBubbleCount; i++) {
+    const [px, pz, maxR] = acidPuddleSpecs[i % acidPuddleSpecs.length];
+    const ang = abRand() * Math.PI * 2;
+    const rad = Math.sqrt(abRand()) * (maxR * 0.85);
+    acidBubbleBase[i * 2] = px + Math.cos(ang) * rad;
+    acidBubbleBase[i * 2 + 1] = pz + Math.sin(ang) * rad;
+    acidBubblePhase[i] = abRand();
+    acidBubblePos[i * 3] = acidBubbleBase[i * 2];
+    acidBubblePos[i * 3 + 1] = -HALF + 0.06;
+    acidBubblePos[i * 3 + 2] = acidBubbleBase[i * 2 + 1];
+  }
+  const acidBubbleGeo = new T.BufferGeometry();
+  const acidBubbleAttr = new T.BufferAttribute(acidBubblePos, 3);
+  acidBubbleGeo.setAttribute('position', acidBubbleAttr);
+  const acidBubblePoints = new T.Points(acidBubbleGeo, new T.PointsMaterial({
+    color: '#d4ff66',
+    size: 0.22,
+    map: puffMap,
+    transparent: true,
+    opacity: 0,
+    blending: T.AdditiveBlending,
+    depthWrite: false
+  }));
+  acidBubblePoints.visible = false;
+  acidBubblePoints.frustumCulled = false;
+  acidGroup.add(acidBubblePoints);
+
+  const vaporCount = 140;
+  const vaporPositions = new Float32Array(vaporCount * 3);
+  const vaporBase = new Float32Array(vaporCount * 3);
+  for (let i = 0; i < vaporCount; i++) {
+    vaporBase[i * 3] = (vRand() - 0.5) * 11.4;
+    vaporBase[i * 3 + 1] = -HALF + 0.3 + vRand() * 3.8;
+    vaporBase[i * 3 + 2] = (vRand() - 0.5) * 11.4;
+    vaporPositions[i * 3] = vaporBase[i * 3];
+    vaporPositions[i * 3 + 1] = vaporBase[i * 3 + 1];
+    vaporPositions[i * 3 + 2] = vaporBase[i * 3 + 2];
+  }
+  const vaporGeo = new T.BufferGeometry();
+  const vaporAttr = new T.BufferAttribute(vaporPositions, 3);
+  vaporGeo.setAttribute('position', vaporAttr);
+  const acidVapor = new T.Points(vaporGeo, new T.PointsMaterial({
+    color: new T.Color().setRGB(0.65, 1.85, 0.38),
+    size: 1.55,
+    map: puffMap,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    blending: T.AdditiveBlending
+  }));
+  acidVapor.visible = false;
+  acidGroup.add(acidVapor);
+  root.add(acidGroup);
+
+  // 4. RETRACTABLE SPIKE ARRAY (192 omni-directional spikes)
+  const spikeGroup = new T.Group();
+  spikeGroup.visible = false;
+  const portMat = new T.MeshStandardMaterial({ color: '#1b232a', metalness: 0.78, roughness: 0.40 });
+  const portRingMat = new T.MeshBasicMaterial({ color: '#2b1818' });
+  const spikeMat = new T.MeshStandardMaterial({ color: '#c4d2de', metalness: 0.92, roughness: 0.20 });
+  const portGeo = new T.CylinderGeometry(0.18, 0.20, 0.14, 8);
+  const portRingGeo = new T.TorusGeometry(0.20, 0.028, 6, 12);
+  const spikeGeo = new T.ConeGeometry(0.11, 1.0, 8);
+  spikeGeo.translate(0, 0.5, 0);
+
+  const spikeMeta = [];
+  const gridCoords = [-5.55, -3.45, -1.35, 1.35, 3.45, 5.55];
+  const spikeFaces = [
+    [1, 0, 0], [-1, 0, 0],
+    [0, 1, 0], [0, -1, 0],
+    [0, 0, 1], [0, 0, -1]
+  ];
+  let ss = 9137;
+  const sRand = () => {
+    ss = (ss * 16807) % 2147483647;
+    return (ss - 1) / 2147483646;
+  };
+  const basePosVec = new T.Vector3();
+  const faceNormal = new T.Vector3();
+  const faceInward = new T.Vector3();
+  const faceTangentA = new T.Vector3();
+  const faceTangentB = new T.Vector3();
+  const tmpQuat = new T.Quaternion();
+  const tmpRingQuat = new T.Quaternion();
+  const ringFwd = new T.Vector3(0, 0, 1);
+  const spikeMat4 = new T.Matrix4();
+  const spikePosVec = new T.Vector3();
+  const spikeQuat = new T.Quaternion();
+  const spikeScaleVec = new T.Vector3();
+
+  for (const [nx, ny, nz] of spikeFaces) {
+    faceNormal.set(nx, ny, nz);
+    faceInward.copy(faceNormal).negate();
+    tmpQuat.setFromUnitVectors(up, faceInward);
+    tmpRingQuat.setFromUnitVectors(ringFwd, faceInward);
+    faceTangentA.set(ny, nz, nx);
+    faceTangentB.set(nz, nx, ny);
+    const volleyGroup = Math.abs(nx) > 0.5 ? 0 : Math.abs(nz) > 0.5 ? 1 : 2;
+
+    for (const uBase of gridCoords) {
+      for (const vBase of gridCoords) {
+        if (Math.abs(uBase) < 2.0 && Math.abs(vBase) < 2.0) continue;
+        const u = uBase + (sRand() - 0.5) * 0.52;
+        const v = vBase + (sRand() - 0.5) * 0.52;
+        const tier = sRand();
+        const targetLen = tier < 0.25
+          ? 6.4 + sRand() * 2.0
+          : tier < 0.70
+            ? 4.2 + sRand() * 2.0
+            : 2.2 + sRand() * 1.8;
+        const radScale = tier < 0.25
+          ? 1.35 + sRand() * 0.40
+          : tier < 0.70
+            ? 0.85 + sRand() * 0.40
+            : 0.55 + sRand() * 0.30;
+
+        basePosVec.copy(faceNormal).multiplyScalar(HALF - 0.04)
+          .addScaledVector(faceTangentA, u)
+          .addScaledVector(faceTangentB, v);
+
+        spikeMeta.push({
+          posX: basePosVec.x,
+          posY: basePosVec.y,
+          posZ: basePosVec.z,
+          inX: faceInward.x,
+          inY: faceInward.y,
+          inZ: faceInward.z,
+          qx: tmpQuat.x,
+          qy: tmpQuat.y,
+          qz: tmpQuat.z,
+          qw: tmpQuat.w,
+          rqx: tmpRingQuat.x,
+          rqy: tmpRingQuat.y,
+          rqz: tmpRingQuat.z,
+          rqw: tmpRingQuat.w,
+          targetLen,
+          radScale,
+          volleyGroup,
+          stagger: sRand(),
+          ext: 0
+        });
+      }
+    }
+  }
+
+  const spikeCount = spikeMeta.length;
+  const portInst = new T.InstancedMesh(portGeo, portMat, spikeCount);
+  const ringInst = new T.InstancedMesh(portRingGeo, portRingMat, spikeCount);
+  const spikeInst = new T.InstancedMesh(spikeGeo, spikeMat, spikeCount);
+  spikeInst.castShadow = true;
+
+  for (let i = 0; i < spikeCount; i++) {
+    const m = spikeMeta[i];
+    spikePosVec.set(m.posX, m.posY, m.posZ);
+    spikeQuat.set(m.qx, m.qy, m.qz, m.qw);
+    spikeScaleVec.set(m.radScale, 1, m.radScale);
+    spikeMat4.compose(spikePosVec, spikeQuat, spikeScaleVec);
+    portInst.setMatrixAt(i, spikeMat4);
+
+    spikePosVec.set(m.posX + m.inX * 0.05, m.posY + m.inY * 0.05, m.posZ + m.inZ * 0.05);
+    spikeQuat.set(m.rqx, m.rqy, m.rqz, m.rqw);
+    spikeScaleVec.set(m.radScale, m.radScale, 1);
+    spikeMat4.compose(spikePosVec, spikeQuat, spikeScaleVec);
+    ringInst.setMatrixAt(i, spikeMat4);
+
+    spikePosVec.set(m.posX, m.posY, m.posZ);
+    spikeQuat.set(m.qx, m.qy, m.qz, m.qw);
+    spikeScaleVec.set(m.radScale, 0.005, m.radScale);
+    spikeMat4.compose(spikePosVec, spikeQuat, spikeScaleVec);
+    spikeInst.setMatrixAt(i, spikeMat4);
+  }
+  portInst.instanceMatrix.needsUpdate = true;
+  ringInst.instanceMatrix.needsUpdate = true;
+  spikeInst.instanceMatrix.needsUpdate = true;
+  spikeInst.visible = false;
+  spikeGroup.add(portInst, ringInst, spikeInst);
+  root.add(spikeGroup);
+
+  function writeSpikeExtensions() {
+    for (let i = 0; i < spikeCount; i++) {
+      const m = spikeMeta[i];
+      spikePosVec.set(m.posX, m.posY, m.posZ);
+      spikeQuat.set(m.qx, m.qy, m.qz, m.qw);
+      spikeScaleVec.set(m.radScale, Math.max(0.005, m.ext * m.targetLen), m.radScale);
+      spikeMat4.compose(spikePosVec, spikeQuat, spikeScaleVec);
+      spikeInst.setMatrixAt(i, spikeMat4);
+    }
+    spikeInst.instanceMatrix.needsUpdate = true;
+  }
+
+  let targetX = 0;
+  let targetZ = 0;
+
+  function applyCornerAim(tx = 0, ty = 0, tz = 0) {
+    for (let i = 0; i < cornerBasePos.length; i++) {
+      const base = cornerBasePos[i];
+      aimScratchDir.set(tx - base.x, ty - base.y, tz - base.z);
+      if (aimScratchDir.lengthSq() < 1e-6) aimScratchDir.copy(cornerVectors[i]).negate();
+      aimScratchDir.normalize();
+      cornerAimDirs[i].copy(aimScratchDir);
+      aimScratchQuat.setFromUnitVectors(negYAxis, aimScratchDir);
+
+      flameHousings[i].quaternion.copy(aimScratchQuat);
+      flamePilots[i].position.copy(base).addScaledVector(aimScratchDir, 0.25);
+      cornerOrigins[i].copy(base).addScaledVector(aimScratchDir, 0.28);
+      flameCones[i].core.position.copy(cornerOrigins[i]);
+      flameCones[i].core.quaternion.copy(aimScratchQuat);
+
+      acidHousings[i].quaternion.copy(aimScratchQuat);
+      acidTips[i].position.copy(base).addScaledVector(aimScratchDir, 0.26);
+      acidStreams[i].position.copy(base).addScaledVector(aimScratchDir, 0.30);
+      acidStreams[i].quaternion.copy(aimScratchQuat);
+    }
+    scorchFloor.position.set(tx, -HALF + 0.03, tz);
+    scorchGlowCore.position.set(tx, -HALF + 0.036, tz);
+    scorchGlowRing.position.set(tx, -HALF + 0.034, tz);
+  }
+
+  function reset(type) {
+    targetX = 0;
+    targetZ = 0;
+    applyCornerAim(0, 0, 0);
+    wireGroup.visible = false;
+    flameGroup.visible = type === 'flamethrower';
+    acidGroup.visible = type === 'acid-spray';
+    spikeGroup.visible = type === 'spike-array';
+    ferroOrb.visible = false;
+    ferroOrb.scale.setScalar(0.001);
+    ferroDropInst.visible = false;
+    ferroSpikeInst.visible = false;
+    shockRing.visible = false;
+    shockRingMat.opacity = 0;
+    wireGlintPoints.visible = false;
+    wireGlintPoints.material.opacity = 0;
+    for (let i = 0; i < ferroSpikeCount; i++) ferroSpikeMeta[i].ext = 0;
+    writeFerroSpikes(orbCenterY);
+    updateFerroOrbAndDroplets(0, 0.04, orbCenterY, 1.0, 1.0);
+    for (const p of flamePilots) p.scale.setScalar(1);
+    for (const { core } of flameCones) core.visible = false;
+    flameJetPoints.visible = false;
+    smokePoints.visible = false;
+    scorchFloor.visible = false;
+    scorchMat.opacity = 0;
+    scorchGlowCore.visible = false;
+    scorchGlowCoreMat.opacity = 0;
+    scorchGlowRing.visible = false;
+    scorchGlowRingMat.opacity = 0;
+    emberPoints.visible = false;
+    for (const t of acidTips) t.scale.setScalar(1);
+    for (const s of acidStreams) s.visible = false;
+    acidDropPoints.visible = false;
+    for (const pMesh of acidPuddleMeshes) {
+      pMesh.visible = false;
+      pMesh.scale.setScalar(0.05);
+    }
+    acidBubblePoints.visible = false;
+    acidBubblePoints.material.opacity = 0;
+    acidVapor.visible = false;
+    acidVapor.scale.setScalar(1);
+    portRingMat.color.set('#2b1818');
+    spikeInst.visible = false;
+    for (let i = 0; i < spikeCount; i++) spikeMeta[i].ext = 0;
+    writeSpikeExtensions();
+  }
+
+  function setTargetPose(activeType, x, z) {
+    targetX = x;
+    targetZ = z;
+    applyCornerAim(x, -HALF + 3.2, z);
+    if (activeType === 'razor-wire') {
+      const wx = targetX * 0.55;
+      const wz = targetZ * 0.55;
+      writeFerroSpikes(orbCenterY, wx, wz);
+      updateFerroOrbAndDroplets(0, 0.04, orbCenterY, 1.0, 1.0, wx, wz);
+    }
+  }
+
+  function trigger(activeType, now) {
+    if (activeType === 'razor-wire') {
+      wireGroup.visible = true;
+      ferroOrb.visible = true;
+      ferroOrb.scale.setScalar(0.02);
+      ferroDropInst.visible = true;
+      ferroSpikeInst.visible = true;
+      shockRing.visible = false;
+      for (let i = 0; i < ferroSpikeCount; i++) ferroSpikeMeta[i].ext = 0.002;
+      writeFerroSpikes(orbCenterY);
+      updateFerroOrbAndDroplets(now / 1000, 0.03, orbCenterY, 3.8, 0.05);
+      trapLight.color.set('#b8ecff');
+      return true;
+    }
+    if (activeType === 'flamethrower') {
+      for (const { core } of flameCones) core.visible = false;
+      flameJetPoints.visible = false;
+      smokePoints.visible = false;
+      scorchFloor.visible = false;
+      emberPoints.visible = true;
+      trapLight.color.set('#ff7a24');
+      return true;
+    }
+    if (activeType === 'acid-spray') {
+      for (const s of acidStreams) s.visible = false;
+      acidDropPoints.visible = false;
+      for (const pMesh of acidPuddleMeshes) pMesh.visible = false;
+      acidVapor.visible = true;
+      acidVapor.scale.setScalar(0.45);
+      trapLight.color.set('#80ff44');
+      return true;
+    }
+    if (activeType === 'spike-array') {
+      spikeInst.visible = true;
+      for (let i = 0; i < spikeCount; i++) spikeMeta[i].ext = 0.005;
+      writeSpikeExtensions();
+      trapLight.color.set('#ff4b36');
+      return true;
+    }
+    return false;
+  }
+
+  function update(activeType, now, elapsed, telEnd, impEnd) {
+    if (activeType === 'razor-wire') {
+      const retStart = TRAP_CUTSCENE_TIMING.FERRO_RETRACT_START;
+      const retDur = TRAP_CUTSCENE_TIMING.FERRO_RETRACT_DURATION;
+      const wx = targetX * 0.55;
+      const wz = targetZ * 0.55;
+      if (elapsed < telEnd) {
+        const tel = smooth01(elapsed / telEnd);
+        const formT = smooth01(elapsed / (telEnd * 0.88));
+        ferroOrb.scale.setScalar(lerp(0.02, 1.0, formT));
+        const hoverY = lerp(orbCenterY + 0.45, 0.20, tel);
+        const dropScale = smooth01(elapsed / 0.35);
+        updateFerroOrbAndDroplets(now / 1000, lerp(0.03, 0.20, tel), hoverY, lerp(3.8, 0.42, tel), dropScale, wx, wz);
+        const peek = smooth01((elapsed - telEnd * 0.62) / (telEnd * 0.38)) * 0.06;
+        for (let i = 0; i < ferroSpikeCount; i++) ferroSpikeMeta[i].ext = 0.002 + peek;
+        writeFerroSpikes(hoverY, wx, wz);
+        trapLight.color.set('#7cd4ff');
+        trapLight.intensity = 6 + 30 * tel * (0.65 + 0.35 * Math.sin(elapsed * 26));
+      } else if (elapsed < retStart) {
+        const impElapsed = elapsed - telEnd;
+        ferroOrb.scale.setScalar(1.0 + 0.04 * Math.sin(elapsed * 14));
+        const hoverY = 0.20 + Math.sin(elapsed * 14) * 0.04;
+        updateFerroOrbAndDroplets(now / 1000, 0.14, hoverY, 0.35, 1.0, wx, wz);
+
+        const waveT = clamp01(impElapsed / 1.25);
+        shockRing.visible = waveT < 1;
+        shockRing.position.set(wx, hoverY, wz);
+        shockRing.scale.setScalar(0.3 + waveT * 11.5);
+        shockRingMat.opacity = (1 - waveT) * 0.85;
+
+        for (let i = 0; i < ferroSpikeCount; i++) {
+          const m = ferroSpikeMeta[i];
+          const delay = m.stagger * 0.24;
+          const snap = smooth01((impElapsed - delay) / 0.36);
+          const hum = Math.sin(elapsed * 48 + i) * 0.012;
+          m.ext = Math.max(0.005, snap + hum);
+        }
+        writeFerroSpikes(hoverY, wx, wz);
+        wireGlintPoints.visible = true;
+        for (let i = 0; i < wireGlintCount; i++) {
+          const sweep = ((wireGlintPhase[i] + impElapsed * 1.85) % 1.0);
+          const reach = 0.7 + sweep * 5.2;
+          wireGlintPos[i * 3] = wx + wireGlintDir[i * 3] * reach;
+          wireGlintPos[i * 3 + 1] = hoverY + wireGlintDir[i * 3 + 1] * reach * 0.75;
+          wireGlintPos[i * 3 + 2] = wz + wireGlintDir[i * 3 + 2] * reach;
+        }
+        wireGlintAttr.needsUpdate = true;
+        wireGlintPoints.material.opacity = 0.65 + 0.25 * Math.sin(elapsed * 22);
+        const strobe = Math.max(0, 1 - impElapsed * 1.05);
+        trapLight.color.set('#ccefff');
+        trapLight.intensity = 22 + strobe * 140;
+      } else {
+        const retElapsed = elapsed - retStart;
+        const retT = clamp01(retElapsed / (retDur + 1.1));
+        const hoverY = lerp(0.20, orbCenterY, smooth01(retT));
+        ferroOrb.scale.setScalar(lerp(1.0, 0.82, smooth01(retT)));
+        shockRing.visible = false;
+        updateFerroOrbAndDroplets(now / 1000, lerp(0.11, 0.04, retT), hoverY, lerp(0.35, 1.05, smooth01(retT)), 1.0, wx, wz);
+        for (let i = 0; i < ferroSpikeCount; i++) {
+          const m = ferroSpikeMeta[i];
+          const sRet = clamp01((retElapsed - m.stagger * 1.1) / retDur);
+          m.ext = Math.max(0.002, 1 - smooth01(sRet));
+        }
+        writeFerroSpikes(hoverY, wx, wz);
+        wireGlintPoints.visible = true;
+        for (let i = 0; i < wireGlintCount; i++) {
+          const sweep = ((wireGlintPhase[i] + retElapsed * 0.32) % 1.0);
+          const span = lerp(4.8, 2.2, smooth01(retT));
+          const reach = 0.65 + (1 - sweep) * span;
+          wireGlintPos[i * 3] = wx + wireGlintDir[i * 3] * reach;
+          wireGlintPos[i * 3 + 1] = hoverY + wireGlintDir[i * 3 + 1] * reach * 0.75;
+          wireGlintPos[i * 3 + 2] = wz + wireGlintDir[i * 3 + 2] * reach;
+        }
+        wireGlintAttr.needsUpdate = true;
+        wireGlintPoints.material.opacity = lerp(0.58, 0.16, retT) * (0.65 + 0.35 * Math.sin(elapsed * 9));
+        trapLight.intensity = lerp(22, 4, retT);
+      }
+      return true;
+    }
+
+    if (activeType === 'flamethrower') {
+      const impElapsed = elapsed - telEnd;
+      const aftermath = elapsed >= impEnd;
+      for (let i = 0; i < flamePilots.length; i++) {
+        const pulse = elapsed < telEnd
+          ? 1.0 + 1.8 * smooth01(elapsed / 0.9) * (0.8 + 0.2 * Math.sin(elapsed * 30 + i))
+          : 1.4;
+        flamePilots[i].scale.setScalar(pulse);
+      }
+
+      if (elapsed < telEnd) {
+        trapLight.intensity = 6 + 24 * smooth01(elapsed / telEnd) * (0.7 + 0.3 * Math.sin(elapsed * 24));
+        emberPoints.material.opacity = 0.14 * smooth01(elapsed / telEnd);
+      } else {
+        const throttle = aftermath ? lerp(1.0, 0.32, smooth01((elapsed - impEnd) / 0.9)) : 1.0;
+        for (let i = 0; i < flameCones.length; i++) {
+          const { core } = flameCones[i];
+          const delay = (i % 2) * 0.06;
+          const burst = clamp01((impElapsed - delay) / 0.20) * throttle;
+          core.visible = burst > 0.02;
+          const flicker = 0.84 + 0.26 * Math.sin(elapsed * 30 + i * 1.7);
+          core.scale.set(0.85 * flicker, Math.max(0.01, burst * flicker), 0.85 * flicker);
+        }
+
+        flameJetPoints.visible = true;
+        for (let i = 0; i < flameJetCount; i++) {
+          const cornerIdx = i & 7;
+          const o = cornerOrigins[cornerIdx];
+          const d = cornerInwards[cornerIdx];
+          const t = (flameJetPhase[i] + impElapsed * flameJetSpeed[i]) % 1.0;
+          const reach = t * (6.8 * throttle + 1.8);
+          const buoyancy = t * t * 3.6 + Math.sin(elapsed * 8 + i) * 0.25;
+          flameJetPos[i * 3] = o.x + d.x * reach + flameJetSpread[i * 2] * t;
+          flameJetPos[i * 3 + 1] = Math.max(-HALF + 0.25, o.y + d.y * reach + buoyancy);
+          flameJetPos[i * 3 + 2] = o.z + d.z * reach + flameJetSpread[i * 2 + 1] * t;
+        }
+        flameJetAttr.needsUpdate = true;
+        flameJetPoints.material.opacity = aftermath ? 0.52 : 0.90;
+
+        smokePoints.visible = true;
+        for (let i = 0; i < smokeCount; i++) {
+          const rise = ((impElapsed * 1.3 + i * 0.19) % 7.5);
+          smokePos[i * 3] = smokeBase[i * 3] + Math.sin(elapsed * 1.4 + i) * 0.6;
+          smokePos[i * 3 + 1] = Math.min(HALF - 0.5, smokeBase[i * 3 + 1] + rise);
+          smokePos[i * 3 + 2] = smokeBase[i * 3 + 2] + Math.cos(elapsed * 1.2 + i) * 0.6;
+        }
+        smokeAttr.needsUpdate = true;
+        smokePoints.material.opacity = aftermath ? 0.52 : 0.34 * clamp01(impElapsed / 0.8);
+
+        scorchFloor.visible = true;
+        scorchMat.opacity = aftermath ? 0.42 : 0.26 * clamp01(impElapsed / 0.9);
+
+        const emberPulse = 0.72 + 0.28 * Math.sin(elapsed * 4.2);
+        const emberScale = 1 + 0.04 * Math.sin(elapsed * 3.6);
+        scorchGlowCore.visible = true;
+        scorchGlowCore.scale.setScalar(emberScale);
+        scorchGlowCoreMat.opacity = aftermath
+          ? 0.52 * emberPulse
+          : 0.28 * clamp01(impElapsed / 0.9);
+        scorchGlowRing.visible = true;
+        scorchGlowRing.scale.setScalar(emberScale);
+        scorchGlowRingMat.opacity = aftermath
+          ? 0.38 * (0.75 + 0.25 * Math.cos(elapsed * 3.1))
+          : 0.18 * clamp01(impElapsed / 0.9);
+
+        for (let i = 0; i < emberCount; i++) {
+          const rise = ((elapsed * 2.4 + (i % 13) * 0.27) % 10.5);
+          const sway = Math.sin(elapsed * 3.4 + i) * 0.40;
+          emberPositions[i * 3] = emberBase[i * 3] + sway;
+          emberPositions[i * 3 + 1] = -HALF + 0.4 + rise;
+          emberPositions[i * 3 + 2] = emberBase[i * 3 + 2] + Math.cos(elapsed * 2.9 + i) * 0.40;
+        }
+        emberAttr.needsUpdate = true;
+        emberPoints.material.opacity = aftermath ? 0.65 : 0.90;
+        trapLight.intensity = (aftermath ? 62 : 155) + 38 * Math.sin(elapsed * 25);
+      }
+      return true;
+    }
+
+    if (activeType === 'acid-spray') {
+      const impElapsed = elapsed - telEnd;
+      const aftermath = elapsed >= impEnd;
+      if (elapsed < telEnd) {
+        const tel = smooth01(elapsed / telEnd);
+        for (let i = 0; i < acidTips.length; i++) {
+          acidTips[i].scale.setScalar(1.0 + tel * (1.2 + 0.35 * Math.sin(elapsed * 28 + i)));
+        }
+        acidVapor.scale.setScalar(0.45);
+        acidVapor.material.opacity = tel * 0.14;
+        trapLight.intensity = 10 + 18 * tel;
+      } else {
+        const throttle = aftermath ? lerp(1.0, 0.26, smooth01((elapsed - impEnd) / 0.9)) : 1.0;
+        for (let i = 0; i < acidStreams.length; i++) {
+          const s = acidStreams[i];
+          const delay = (i % 2) * 0.05;
+          const burst = clamp01((impElapsed - delay) / 0.22) * throttle;
+          s.visible = burst > 0.02;
+          const throb = 0.85 + 0.25 * Math.sin(elapsed * 24 + i * 1.4);
+          s.scale.set(throb, Math.max(0.01, burst), throb);
+        }
+
+        acidDropPoints.visible = true;
+        for (let i = 0; i < acidDropCount; i++) {
+          const cornerIdx = i & 7;
+          const o = cornerOrigins[cornerIdx];
+          const d = cornerInwards[cornerIdx];
+          const t = (acidDropPhase[i] + impElapsed * acidDropSpeed[i]) % 1.0;
+          const reach = t * (8.5 * throttle + 2.2);
+          const dropY = -0.5 * 14.0 * t * t;
+          acidDropPos[i * 3] = o.x + d.x * reach + acidDropJitter[i * 3] * t;
+          acidDropPos[i * 3 + 1] = Math.max(-HALF + 0.10, o.y + d.y * reach + dropY + acidDropJitter[i * 3 + 1] * t);
+          acidDropPos[i * 3 + 2] = o.z + d.z * reach + acidDropJitter[i * 3 + 2] * t;
+        }
+        acidDropAttr.needsUpdate = true;
+        acidDropPoints.material.opacity = aftermath ? 0.55 : 0.92;
+
+        const poolGrow = smooth01(impElapsed / 1.5);
+        for (let idx = 0; idx < acidPuddleMeshes.length; idx++) {
+          const pMesh = acidPuddleMeshes[idx];
+          pMesh.visible = true;
+          const ripple = aftermath ? (1 + 0.035 * Math.sin(elapsed * 5.2 + idx * 1.3)) : 1;
+          pMesh.scale.setScalar((0.15 + poolGrow * pMesh.userData.maxR) * ripple);
+        }
+
+        acidBubblePoints.visible = true;
+        for (let i = 0; i < acidBubbleCount; i++) {
+          const cycle = (acidBubblePhase[i] + elapsed * 1.15) % 1.0;
+          acidBubblePos[i * 3] = acidBubbleBase[i * 2] + Math.sin(elapsed * 4.0 + i) * 0.06;
+          acidBubblePos[i * 3 + 1] = -HALF + 0.05 + cycle * 0.50;
+          acidBubblePos[i * 3 + 2] = acidBubbleBase[i * 2 + 1] + Math.cos(elapsed * 3.6 + i) * 0.06;
+        }
+        acidBubbleAttr.needsUpdate = true;
+        acidBubblePoints.material.opacity = aftermath ? 0.72 : 0.55 * poolGrow;
+
+        for (let i = 0; i < vaporCount; i++) {
+          vaporPositions[i * 3] = vaporBase[i * 3] + Math.sin(elapsed * 0.9 + i) * 0.45;
+          vaporPositions[i * 3 + 1] = vaporBase[i * 3 + 1] + ((elapsed * 0.45 + i * 0.11) % 1.4);
+          vaporPositions[i * 3 + 2] = vaporBase[i * 3 + 2] + Math.cos(elapsed * 0.8 + i) * 0.45;
+        }
+        vaporAttr.needsUpdate = true;
+        acidVapor.material.opacity = aftermath ? 0.36 : 0.44;
+        trapLight.intensity = (aftermath ? 44 : 96) + 16 * Math.sin(elapsed * 14);
+      }
+      return true;
+    }
+
+    if (activeType === 'spike-array') {
+      const retStart = TRAP_CUTSCENE_TIMING.SPIKE_RETRACT_START;
+      const retDur = TRAP_CUTSCENE_TIMING.SPIKE_RETRACT_DURATION;
+      if (elapsed < telEnd) {
+        const tel = smooth01(elapsed / telEnd);
+        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 24);
+        portRingMat.color.setRGB(0.4 + 1.8 * tel * pulse, 0.14 * (1 - tel), 0.10);
+        const peek = smooth01((elapsed - 0.30) / 0.80) * 0.085;
+        for (let i = 0; i < spikeCount; i++) spikeMeta[i].ext = 0.006 + peek;
+        writeSpikeExtensions();
+        trapLight.color.set('#ff3a28');
+        trapLight.intensity = 10 + 26 * tel * pulse;
+      } else if (elapsed < retStart) {
+        const impElapsed = elapsed - telEnd;
+        portRingMat.color.set('#e88055');
+        trapLight.color.set('#ffd2be');
+        for (let i = 0; i < spikeCount; i++) {
+          const m = spikeMeta[i];
+          const volleyDelay = m.volleyGroup * 0.17 + m.stagger * 0.04;
+          const thrust = clamp01((impElapsed - volleyDelay) / 0.14);
+          const eased = 1 - Math.pow(1 - thrust, 3);
+          const bounce = thrust > 0.7 && impElapsed - volleyDelay < 0.38
+            ? Math.sin((impElapsed - volleyDelay - 0.09) * 30) * 0.045 * (1 - clamp01((impElapsed - volleyDelay - 0.09) / 0.29))
+            : 0;
+          m.ext = 0.006 + Math.max(0, eased + bounce);
+        }
+        writeSpikeExtensions();
+        trapLight.intensity = elapsed >= impEnd ? 28 : 115 * Math.max(0.28, 1 - impElapsed * 0.65);
+      } else {
+        const retElapsed = elapsed - retStart;
+        for (let i = 0; i < spikeCount; i++) {
+          const m = spikeMeta[i];
+          const retT = clamp01((retElapsed - m.stagger * 0.65) / retDur);
+          const shudder = (retT > 0 && retT < 1) ? Math.sin(elapsed * 22 + i) * 0.004 : 0;
+          m.ext = Math.max(0.003, (1 - smooth01(retT)) + shudder);
+        }
+        writeSpikeExtensions();
+        const cool = clamp01(retElapsed / (retDur + 0.65));
+        portRingMat.color.setRGB(lerp(0.90, 0.20, cool), lerp(0.50, 0.12, cool), lerp(0.33, 0.12, cool));
+        trapLight.color.set('#b8cad8');
+        trapLight.intensity = lerp(28, 6, cool);
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  function getSpikeMeanExtension() {
+    if (spikeCount === 0) return 0;
+    let sum = 0;
+    for (let i = 0; i < spikeCount; i++) sum += spikeMeta[i].ext;
+    return sum / spikeCount;
+  }
+
+  function getFerroMeanExtension() {
+    if (ferroSpikeCount === 0) return 0;
+    let sum = 0;
+    for (let i = 0; i < ferroSpikeCount; i++) sum += ferroSpikeMeta[i].ext;
+    return sum / ferroSpikeCount;
+  }
+
+  return {
+    reset,
+    setTargetPose,
+    trigger,
+    update,
+    spikeCount,
+    getSpikeMeanExtension,
+    ferroSpikeCount,
+    getFerroMeanExtension,
+    isFerroVisible: () => wireGroup.visible,
+    getFerroOrbScale: () => ferroOrb.scale.x
+  };
+}

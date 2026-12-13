@@ -4,7 +4,7 @@ import { BRIDGE_DOCK_SHIFT, BRIDGE_SLOTS, CYCLE_SHIFTS, SHELL_EXITS } from '../s
 import {
   CAPACITY, LATTICE_SIZE_FEET, ROOM_SIZE_FEET, SHELL_CLEARANCE_FEET, SHELL_INTERIOR_FEET, SIDE, roomCenterFeet
 } from '../src/lattice.mjs';
-import { createLatticeMotion, slotCoordinates } from '../src/lattice-motion.mjs';
+import { createLatticeMotion, getSharedLatticeMotion, queryChamberVeinState, slotCoordinates, slotIndex } from '../src/lattice-motion.mjs';
 
 test('sparse internal veins move 181 active chambers and restore the cube in 24 hours', () => {
   const {states, schedule, bridgeId, roomCount, movingCount} = createLatticeMotion();
@@ -81,4 +81,34 @@ test('inner chambers remain strictly inside the 403 ft cube and the bridge insid
       }
     }
   }
+});
+
+test('P12-01 queryChamberVeinState reports vein membership and upcoming slide coordinates', () => {
+  const motion = getSharedLatticeMotion();
+  assert.equal(motion, getSharedLatticeMotion());
+  assert.equal(motion.veins.length, 20);
+  assert.equal(motion.veins.filter(v => v.kind === 'exit').length, 6);
+  assert.equal(motion.veins.filter(v => v.kind === 'interior').length, 14);
+
+  let stationaryCoord = null;
+  for (let x = 1; x <= SIDE && !stationaryCoord; x++) {
+    if (motion.slotToVein[slotIndex([x, 19, 16])] === -1) stationaryCoord = [x, 19, 16];
+  }
+  assert.ok(stationaryCoord);
+  const stationary = queryChamberVeinState(motion, stationaryCoord, 0);
+  assert.equal(stationary.inVein, false);
+  assert.equal(stationary.veinKind, 'stationary');
+  assert.equal(stationary.willShiftNext, false);
+  assert.deepEqual(stationary.shiftDelta, [0, 0, 0]);
+
+  const slide = motion.schedule[1].find(s => s.room !== motion.bridgeId);
+  assert.ok(slide);
+  const fromCoord = slotCoordinates(slide.from);
+  const toCoord = slotCoordinates(slide.to);
+  const shifting = queryChamberVeinState(motion, fromCoord, 0);
+  assert.equal(shifting.inVein, true);
+  assert.equal(shifting.willShiftNext, true);
+  assert.equal(shifting.nextShift, 1);
+  assert.deepEqual(shifting.nextCoord, toCoord);
+  assert.equal(shifting.shiftDelta.reduce((sum, d) => sum + Math.abs(d), 0), 1);
 });
