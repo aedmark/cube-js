@@ -7,7 +7,13 @@ export const SHELL_INTERIOR_FEET = LATTICE_SIZE_FEET + 2 * SHELL_CLEARANCE_FEET;
 export const CAPACITY = SIDE ** 3;
 export const FILM_ROOM = Object.freeze([13, 19, 16]);
 export const EXIT_MODES = Object.freeze(['patrol', 'canon']);
-export const TRAP_TYPES = Object.freeze(['razor-wire', 'flamethrower', 'acid-spray', 'spike-array', 'laser-grid', 'cryo-vent', 'gravity-well', 'tesla-arc', 'sonic-shatter', 'wall-press', 'chain-hooks']);
+export const TRAP_TYPES = Object.freeze([
+  'razor-wire', 'flamethrower', 'acid-spray', 'spike-array', 'laser-grid',
+  'cryo-vent', 'gravity-well', 'tesla-arc', 'sonic-shatter', 'wall-press',
+  'chain-hooks', 'pendulum-scythes', 'shrapnel-vortex', 'needle-loom', 'steam-autoclave',
+  'induction-furnace', 'floor-maw', 'flood-chamber', 'sentinel-sphere', 'gamma-pulse',
+  'abyss-drop', 'sentry-turrets', 'hemorrhage-dart'
+]);
 export const TRAP_SENSORS = Object.freeze({
   'razor-wire': 'sound',
   'flamethrower': 'thermal',
@@ -19,7 +25,19 @@ export const TRAP_SENSORS = Object.freeze({
   'tesla-arc': 'motion',
   'sonic-shatter': 'sound',
   'wall-press': 'motion',
-  'chain-hooks': 'motion'
+  'chain-hooks': 'motion',
+  'pendulum-scythes': 'sound',
+  'shrapnel-vortex': 'sound',
+  'needle-loom': 'sound',
+  'steam-autoclave': 'thermal',
+  'induction-furnace': 'thermal',
+  'floor-maw': 'motion',
+  'flood-chamber': 'motion',
+  'sentinel-sphere': 'sound',
+  'gamma-pulse': 'thermal',
+  'abyss-drop': 'motion',
+  'sentry-turrets': 'motion',
+  'hemorrhage-dart': 'thermal'
 });
 const FILM_CODES = ['517', '478', '565'];
 const EXIT_DOCK_CODES = Object.freeze({

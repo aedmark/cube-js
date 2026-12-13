@@ -1,5 +1,7 @@
 import { createClassicTraps } from './traps/rig-classic.mjs';
 import { createExpandedTraps } from './traps/rig-expanded.mjs';
+import { createAcousticTraps } from './traps/rig-acoustic.mjs';
+import { createCinemaTraps } from './traps/rig-cinema.mjs';
 import {
   TRAP_CUTSCENE_TIMING, createThrownBoot, makeDropletSpriteMap, makeFlameSpriteMap, makeRadialPuffMap, makeSmokeSpriteMap
 } from './traps/shared.mjs';
@@ -24,6 +26,8 @@ export function createTrapRig(T) {
 
   const classic = createClassicTraps(T, { root, trapLight, maps });
   const expanded = createExpandedTraps(T, { root, trapLight, maps });
+  const acoustic = createAcousticTraps(T, { root, trapLight, maps });
+  const cinema = createCinemaTraps(T, { root, trapLight, maps });
 
   let activeType = null;
   let triggered = false;
@@ -35,6 +39,8 @@ export function createTrapRig(T) {
     trapLight.intensity = 0;
     classic.reset(type);
     expanded.reset();
+    acoustic.reset();
+    cinema.reset();
   }
 
   function setTargetPose(x = 0, z = 0, yaw = 0) {
@@ -43,14 +49,16 @@ export function createTrapRig(T) {
     const tyaw = Number.isFinite(yaw) ? yaw : 0;
     classic.setTargetPose(activeType, tx, tz);
     expanded.setTargetPose(activeType, tx, tz, tyaw);
+    acoustic.setTargetPose(activeType, tx, tz);
+    cinema.setTargetPose(activeType, tx, tz, tyaw);
   }
 
   function trigger(now = performance.now()) {
     if (!activeType || triggered) return;
     triggered = true;
     triggerStart = now;
-    if (!classic.trigger(activeType, now)) {
-      expanded.trigger(activeType);
+    if (!classic.trigger(activeType, now) && !expanded.trigger(activeType) && !acoustic.trigger(activeType)) {
+      cinema.trigger(activeType);
     }
   }
 
@@ -58,8 +66,8 @@ export function createTrapRig(T) {
     if (!activeType) return;
     triggered = true;
     triggerStart = now - 16000;
-    if (!classic.trigger(activeType, triggerStart)) {
-      expanded.trigger(activeType);
+    if (!classic.trigger(activeType, triggerStart) && !expanded.trigger(activeType) && !acoustic.trigger(activeType)) {
+      cinema.trigger(activeType);
     }
     update(now);
   }
@@ -69,8 +77,10 @@ export function createTrapRig(T) {
     const elapsed = Math.max(0, (now - triggerStart) / 1000);
     const telEnd = TRAP_CUTSCENE_TIMING.TELEGRAPH_END;
     const impEnd = TRAP_CUTSCENE_TIMING.IMPACT_END;
-    if (!classic.update(activeType, now, elapsed, telEnd, impEnd)) {
-      expanded.update(activeType, elapsed, telEnd, impEnd);
+    if (!classic.update(activeType, now, elapsed, telEnd, impEnd)
+        && !expanded.update(activeType, elapsed, telEnd, impEnd)
+        && !acoustic.update(activeType, elapsed, telEnd, impEnd)) {
+      cinema.update(activeType, elapsed, telEnd, impEnd);
     }
   }
 
@@ -102,6 +112,39 @@ export function createTrapRig(T) {
     hookCount: expanded.hookCount,
     isHooksVisible: expanded.isHooksVisible,
     getHookExtension: expanded.getHookExtension,
-    getHookTension: expanded.getHookTension
+    getHookTension: expanded.getHookTension,
+    isPendulumVisible: acoustic.isPendulumVisible,
+    getPendulumSwingAngle: acoustic.getPendulumSwingAngle,
+    vortexShardCount: acoustic.vortexShardCount,
+    isVortexVisible: acoustic.isVortexVisible,
+    getVortexIntensity: acoustic.getVortexIntensity,
+    loomWireCount: acoustic.loomWireCount,
+    isLoomVisible: acoustic.isLoomVisible,
+    getLoomTension: acoustic.getLoomTension,
+    isSteamVisible: acoustic.isSteamVisible,
+    getSteamPressure: acoustic.getSteamPressure,
+    kilnCoilCount: acoustic.kilnCoilCount,
+    isKilnVisible: acoustic.isKilnVisible,
+    getKilnHeat: acoustic.getKilnHeat,
+    mawPlateCount: acoustic.mawPlateCount,
+    isMawVisible: acoustic.isMawVisible,
+    getMawAperture: acoustic.getMawAperture,
+    isFloodVisible: cinema.isFloodVisible,
+    getFloodLevel: cinema.getFloodLevel,
+    isSphereVisible: cinema.isSphereVisible,
+    isSphereLatched: cinema.isSphereLatched,
+    getSphereSprayIntensity: cinema.getSphereSprayIntensity,
+    isGammaVisible: cinema.isGammaVisible,
+    getGammaDose: cinema.getGammaDose,
+    abyssBoltCount: cinema.abyssBoltCount,
+    isAbyssVisible: cinema.isAbyssVisible,
+    getAbyssDropDepth: cinema.getAbyssDropDepth,
+    turretPodCount: cinema.turretPodCount,
+    isTurretVisible: cinema.isTurretVisible,
+    isTurretFiring: cinema.isTurretFiring,
+    getTurretRoundsFired: cinema.getTurretRoundsFired,
+    isDartVisible: cinema.isDartVisible,
+    getDartBloat: cinema.getDartBloat,
+    isDartBurst: cinema.isDartBurst
   };
 }

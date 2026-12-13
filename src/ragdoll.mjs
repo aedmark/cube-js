@@ -235,6 +235,138 @@ export function createRagdollSkeleton() {
       addVel('chest', 0, -2.6, 0.8);
       addVel('spine', 0, -3.0, 0.5);
       addVel('pelvis', 0, -3.4, 0.2);
+    } else if (trapType === 'pendulum-scythes') {
+      // Crisp horizontal bisecting shear impulse across torso & hips
+      addVel('head', 2.8, -0.4, 0.5);
+      addVel('chest', 2.6, -0.8, 0.4);
+      addVel('lShoulder', 2.4, -0.5, 0.7);
+      addVel('rShoulder', 2.5, -0.6, -0.5);
+      addVel('spine', -1.8, -1.8, -0.3);
+      addVel('pelvis', -2.4, -2.4, -0.4);
+      addVel('lKnee', -1.6, -1.2, 0.4);
+      addVel('rKnee', -1.4, -1.2, -0.4);
+    } else if (trapType === 'shrapnel-vortex') {
+      // Centrifugal tangential fling & upward vortex buffet
+      addVel('head', 2.2, 1.4, -1.8);
+      addVel('chest', 1.8, 1.2, 1.6);
+      addVel('spine', -1.6, 0.8, -1.4);
+      addVel('pelvis', -1.8, 0.6, 1.2);
+      addVel('lShoulder', 3.4, 2.2, 2.6);
+      addVel('lElbow', 4.2, 2.6, 3.0);
+      addVel('lHand', 4.6, 2.8, 3.4);
+      addVel('rShoulder', -3.4, 2.2, -2.6);
+      addVel('rElbow', -4.2, 2.6, -3.0);
+      addVel('rHand', -4.6, 2.8, -3.4);
+      addVel('lKnee', 1.4, 0.4, -1.6);
+      addVel('rKnee', -1.4, 0.4, 1.6);
+    } else if (trapType === 'hemorrhage-dart') {
+      // Radial hyperbaric burst scatter after torso/limb inflation
+      addVel('head', 0.4, 3.6, 0.8);
+      addVel('chest', 0.2, 2.2, -1.6);
+      addVel('spine', -0.2, 1.4, -1.2);
+      addVel('pelvis', 0, -2.4, 0.2);
+      addVel('lShoulder', -2.8, 2.4, 0.6);
+      addVel('rShoulder', 2.8, 2.4, -0.6);
+      addVel('lElbow', -3.6, 2.8, 1.0);
+      addVel('rElbow', 3.6, 2.8, -1.0);
+      addVel('lHand', -4.2, 3.0, 1.4);
+      addVel('rHand', 4.2, 3.0, -1.4);
+    } else if (trapType === 'sentry-turrets') {
+      // Heavy kinetic .50-cal crossfire jolts knocking body backward onto floor
+      addVel('chest', 0.8, 1.6, -4.4);
+      addVel('spine', 0.5, 1.2, -3.8);
+      addVel('pelvis', 0.2, 0.8, -3.0);
+      addVel('head', 1.1, 2.0, -4.8);
+      addVel('lShoulder', -1.8, 1.8, -3.6);
+      addVel('rShoulder', 1.8, 1.8, -3.6);
+      addVel('lElbow', -2.4, 2.2, -2.6);
+      addVel('rElbow', 2.4, 2.2, -2.6);
+    } else if (trapType === 'abyss-drop') {
+      // Weightless tumbling plunge: splayed arms & fast drop
+      addVel('lHand', -2.4, 3.2, 1.2);
+      addVel('rHand', 2.4, 3.2, -1.2);
+      addVel('lElbow', -1.8, 2.4, 0.9);
+      addVel('rElbow', 1.8, 2.4, -0.9);
+      addVel('pelvis', 0, -4.6, 0);
+      addVel('spine', 0.2, -4.2, 0.2);
+      addVel('chest', 0.4, -3.6, 0.4);
+      addVel('head', 0.6, -3.0, 0.6);
+    } else if (trapType === 'gamma-pulse') {
+      // Blistered ionizing collapse: hands shield eyes while knees buckle forward
+      addVel('lHand', -0.4, 3.0, 1.0);
+      addVel('rHand', 0.4, 3.0, 1.0);
+      addVel('lElbow', -0.7, 2.0, 0.8);
+      addVel('rElbow', 0.7, 2.0, 0.8);
+      addVel('head', 0.1, -1.8, 1.2);
+      addVel('chest', 0.1, -2.2, 1.0);
+      addVel('spine', 0, -2.6, 0.7);
+      addVel('pelvis', 0, -3.0, 0.3);
+      addVel('lKnee', -0.3, -1.2, 0.8);
+      addVel('rKnee', 0.3, -1.2, 0.8);
+    } else if (trapType === 'sentinel-sphere') {
+      // Hands clutch forehead as chrome orb drills in, then body crumples backward
+      addVel('lHand', -0.5, 2.9, 1.1);
+      addVel('rHand', 0.5, 2.9, 1.1);
+      addVel('lElbow', -0.9, 2.0, 0.7);
+      addVel('rElbow', 0.9, 2.0, 0.7);
+      addVel('head', 0.2, -1.0, -3.2);
+      addVel('chest', 0.1, -1.8, -2.4);
+      addVel('spine', 0, -2.2, -1.6);
+      addVel('pelvis', 0, -2.8, -1.0);
+    } else if (trapType === 'flood-chamber') {
+      // Gentle buoyant surge reaching up before drowning sink
+      addVel('lHand', -0.5, 2.8, 0.4);
+      addVel('rHand', 0.5, 2.8, 0.4);
+      addVel('lElbow', -0.4, 2.0, 0.3);
+      addVel('rElbow', 0.4, 2.0, 0.3);
+      addVel('head', 0.2, 1.8, -0.3);
+      addVel('chest', 0.1, 1.6, -0.2);
+      addVel('spine', 0, 1.4, 0);
+      addVel('pelvis', 0, 1.2, 0);
+    } else if (trapType === 'floor-maw') {
+      // Sudden feet-first drop into floor iris while arms flail upward
+      addVel('lHand', -0.9, 3.8, 0.8);
+      addVel('rHand', 0.9, 3.8, 0.8);
+      addVel('lElbow', -0.7, 2.8, 0.6);
+      addVel('rElbow', 0.7, 2.8, 0.6);
+      addVel('pelvis', 0, -4.4, 0);
+      addVel('spine', 0, -3.8, 0);
+      addVel('chest', 0.2, -3.0, 0.2);
+      addVel('head', 0.3, -2.4, 0.3);
+      addVel('lKnee', -0.4, -3.6, 0.2);
+      addVel('rKnee', 0.4, -3.6, -0.2);
+    } else if (trapType === 'induction-furnace') {
+      // Convulsive heat-stroke collapse: limbs draw inward, torso buckles down
+      addVel('lShoulder', 1.4, -1.2, 0.5);
+      addVel('rShoulder', -1.4, -1.2, 0.5);
+      addVel('lElbow', 2.0, 1.4, 0.8);
+      addVel('rElbow', -2.0, 1.4, 0.8);
+      addVel('lHand', 1.6, 2.0, 1.0);
+      addVel('rHand', -1.6, 2.0, 1.0);
+      addVel('head', 0.2, -2.6, 0.4);
+      addVel('chest', 0.1, -2.8, 0.3);
+      addVel('spine', 0, -3.0, 0.1);
+      addVel('pelvis', 0, -3.2, 0);
+    } else if (trapType === 'steam-autoclave') {
+      // Recoiling blistering collapse: arms shield face while body curls back onto floor
+      addVel('lHand', -0.8, 3.4, 1.4);
+      addVel('rHand', 0.8, 3.4, 1.4);
+      addVel('lElbow', -1.2, 2.2, 0.8);
+      addVel('rElbow', 1.2, 2.2, 0.8);
+      addVel('head', 0.2, -1.2, -1.8);
+      addVel('chest', 0.1, -1.6, -1.5);
+      addVel('spine', 0, -2.0, -1.1);
+      addVel('pelvis', 0, -2.6, -0.7);
+    } else if (trapType === 'needle-loom') {
+      // Staggered horizontal micro-shear slump
+      addVel('head', 1.9, -0.4, 0.3);
+      addVel('chest', 1.5, -0.9, 0.2);
+      addVel('lShoulder', 1.4, -0.7, 0.4);
+      addVel('rShoulder', 1.6, -0.8, -0.3);
+      addVel('spine', -1.2, -1.6, -0.2);
+      addVel('pelvis', -1.5, -2.0, -0.2);
+      addVel('lKnee', -1.1, -1.1, 0.3);
+      addVel('rKnee', -1.0, -1.1, -0.3);
     } else if (trapType === 'chain-hooks') {
       // Barbed hooks latch sequentially while feet stay planted, then yank down/outward on release
       addVel('head', 0.3, -2.4, 0.8);
@@ -270,8 +402,8 @@ export function createRagdollSkeleton() {
     reset();
     active = true;
     activeTrap = trapType;
-    if (trapType === 'razor-wire' || trapType === 'laser-grid' || trapType === 'cryo-vent' || trapType === 'chain-hooks') {
-      freezeRemaining = trapType === 'chain-hooks' ? 1.35 : trapType === 'cryo-vent' ? 0.65 : trapType === 'laser-grid' ? 0.52 : 0.36;
+    if (trapType === 'razor-wire' || trapType === 'laser-grid' || trapType === 'cryo-vent' || trapType === 'chain-hooks' || trapType === 'pendulum-scythes' || trapType === 'needle-loom' || trapType === 'sentinel-sphere' || trapType === 'hemorrhage-dart') {
+      freezeRemaining = trapType === 'chain-hooks' ? 1.35 : trapType === 'hemorrhage-dart' ? 1.05 : trapType === 'sentinel-sphere' ? 0.72 : trapType === 'cryo-vent' ? 0.65 : trapType === 'laser-grid' ? 0.52 : trapType === 'needle-loom' ? 0.44 : trapType === 'pendulum-scythes' ? 0.38 : 0.36;
       pendingTrap = trapType;
     } else {
       freezeRemaining = 0;
@@ -285,7 +417,9 @@ export function createRagdollSkeleton() {
     const damp = 0.992;
     const g = activeTrap === 'gravity-well'
       ? (simTime < 1.05 ? -GRAVITY * 3.0 : GRAVITY * 1.45)
-      : GRAVITY;
+      : activeTrap === 'flood-chamber'
+        ? (simTime < 0.85 ? -GRAVITY * 0.35 : GRAVITY * 1.15)
+        : GRAVITY;
 
     for (let i = 0; i < n; i++) {
       const vx = (x[i] - px[i]) * damp;

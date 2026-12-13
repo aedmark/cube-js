@@ -138,18 +138,18 @@ IDs are permanent. Keep the evidence with each finished item.
 
 ## Phase 22: Acoustic, thermal, and mechanical trap expansion (Batch 1)
 
-- [ ] P22-01 Implement `pendulum-scythes` ("Counterweighted pendulum blades", `sound` sensor) with overhead track drop/bisecting arcs in `src/traps/rig-acoustic.mjs`, `src/lattice.mjs`, `src/ragdoll.mjs`, and `src/audio.mjs`.
-- [ ] P22-02 Implement `shrapnel-vortex` ("Centrifugal glass tornado", `sound` sensor) with floor louvers, swirling glass shard ribbon, and floor scatter aftermath.
-- [ ] P22-03 Implement `needle-loom` ("Acoustic tension harp wires", `sound` sensor) with sympathetic piano-wire grid constriction and clean slice aftermath.
-- [ ] P22-04 Implement `steam-autoclave` ("Superheated steam autoclave", `thermal` sensor) with Door B condensation tell, manifold steam fill, blistering collapse, and relief wisps.
-- [ ] P22-05 Implement `induction-furnace` ("Infrared induction kiln", `thermal` sensor) with Door B heat shimmer tell, glowing wall coils, 120 Hz transformer hum, and char aftermath.
-- [ ] P22-06 Implement `floor-maw` ("Iris pit & counter-auger", `motion` sensor) with collapsing 3×3 floor diaphragm plates, counter-rotating teeth sparks, and resealing pit aftermath.
+- [x] P22-01 Implement `pendulum-scythes` ("Counterweighted pendulum blades", `sound` sensor) with overhead track drop/bisecting arcs in `src/traps/rig-acoustic.mjs`, `src/lattice.mjs`, `src/ragdoll.mjs`, and `src/audio.mjs`.
+- [x] P22-02 Implement `shrapnel-vortex` ("Centrifugal glass tornado", `sound` sensor) with floor louvers, swirling glass shard ribbon, and floor scatter aftermath.
+- [x] P22-03 Implement `needle-loom` ("Acoustic tension harp wires", `sound` sensor) with sympathetic piano-wire grid constriction and clean slice aftermath.
+- [x] P22-04 Implement `steam-autoclave` ("Superheated steam autoclave", `thermal` sensor) with Door B condensation tell, manifold steam fill, blistering collapse, and relief wisps.
+- [x] P22-05 Implement `induction-furnace` ("Infrared induction kiln", `thermal` sensor) with Door B heat shimmer tell, glowing wall coils, 120 Hz transformer hum, and char aftermath.
+- [x] P22-06 Implement `floor-maw` ("Iris pit & counter-auger", `motion` sensor) with collapsing 3×3 floor diaphragm plates, counter-rotating teeth sparks, and resealing pit aftermath.
 
 ## Phase 23: Cinema-homage and spectacle trap expansion (Batch 2)
 
-- [ ] P23-01 Implement `flood-chamber` ("Submersion flood lock", `motion` sensor) with rising caustic water plane, underwater low-pass audio sweep, floating/sinking ragdoll, and drain sheen in `src/traps/rig-cinema.mjs`, `src/ragdoll.mjs`, and `src/audio.mjs`.
-- [ ] P23-02 Implement `sentinel-sphere` ("Silver sentinel drill sphere", `sound` sensor, *Phantasm* homage) with flying chrome sphere figure-eights, twin-prong forehead drill impact, and arterial exhaust jet.
-- [ ] P23-03 Implement `gamma-pulse` ("Cherenkov radiation purge", `thermal` sensor) with lead shutter reveal, Cherenkov-blue core glow, Geiger roar, and blistered collapse.
-- [ ] P23-04 Implement `abyss-drop` ("Bottomless shaft drop", `motion` sensor) with four-corner floor bolt shear, endless vertical megastructure plunge, overhead tumbling ragdoll view, and slab reseal.
-- [ ] P23-05 Implement `sentry-turrets` ("Automated .50-cal turrets", `motion` sensor) with ceiling corner pods, dual laser rangefinder lock-on, muzzle-flash tracers, and brass casing scatter.
-- [ ] P23-06 Implement `hemorrhage-dart` ("Hyperbaric bloat dart", `thermal` sensor, *The Boys* homage) with pinhole bio-dart strike, third-person limb/torso inflation, and bursting crimson splatter.
+- [x] P23-01 Implement `flood-chamber` ("Submersion flood lock", `motion` sensor) with rising caustic water plane, underwater low-pass audio sweep, floating/sinking ragdoll, and drain sheen in `src/traps/rig-cinema.mjs`, `src/ragdoll.mjs`, and `src/audio.mjs`.
+- [x] P23-02 Implement `sentinel-sphere` ("Silver sentinel drill sphere", `sound` sensor, *Phantasm* homage) with flying chrome sphere figure-eights, twin-prong forehead drill impact, and arterial exhaust jet.
+- [x] P23-03 Implement `gamma-pulse` ("Cherenkov radiation purge", `thermal` sensor) with lead shutter reveal, Cherenkov-blue core glow, Geiger roar, and blistered collapse.
+- [x] P23-04 Implement `abyss-drop` ("Bottomless shaft drop", `motion` sensor) with four-corner floor bolt shear, endless vertical megastructure plunge, overhead tumbling ragdoll view, and slab reseal.
+- [x] P23-05 Implement `sentry-turrets` ("Automated .50-cal turrets", `motion` sensor) with ceiling corner pods, dual laser rangefinder lock-on, muzzle-flash tracers, and brass casing scatter.
+- [x] P23-06 Implement `hemorrhage-dart` ("Hyperbaric bloat dart", `thermal` sensor, *The Boys* homage) with pinhole bio-dart strike, third-person limb/torso inflation, and bursting crimson splatter.

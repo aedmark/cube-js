@@ -869,7 +869,11 @@ test('P19-03 createTrapAftermathStore persists per-room aftermath and preserves 
 test('P20-01 classifyThermalTell, warm probe inventory, and thermal sensor activation', () => {
   assert.equal(classifyThermalTell('flamethrower'), 'heat');
   assert.equal(classifyThermalTell('laser-grid'), 'heat');
+  assert.equal(classifyThermalTell('induction-furnace'), 'heat');
+  assert.equal(classifyThermalTell('gamma-pulse'), 'heat');
+  assert.equal(classifyThermalTell('hemorrhage-dart'), 'heat');
   assert.equal(classifyThermalTell('cryo-vent'), 'frost');
+  assert.equal(classifyThermalTell('steam-autoclave'), 'frost');
   assert.equal(classifyThermalTell('razor-wire'), null);
   assert.equal(classifyThermalTell('chain-hooks'), null);
   assert.equal(classifyThermalTell(null), null);

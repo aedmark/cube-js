@@ -743,8 +743,8 @@ export function computeChamberLightingModulation({
 }
 
 export function classifyThermalTell(trapType) {
-  if (trapType === 'flamethrower' || trapType === 'laser-grid') return 'heat';
-  if (trapType === 'cryo-vent') return 'frost';
+  if (trapType === 'flamethrower' || trapType === 'laser-grid' || trapType === 'induction-furnace' || trapType === 'gamma-pulse' || trapType === 'hemorrhage-dart') return 'heat';
+  if (trapType === 'cryo-vent' || trapType === 'steam-autoclave') return 'frost';
   return null;
 }
 

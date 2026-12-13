@@ -740,6 +740,78 @@ export function createTerminalAudio() {
       tone(54, 145, Math.max(0.5, volleyStart - 0.1), 'sawtooth', 0.065, 0.08, 460, true);
       noiseBurst(0.024, 2800, 2.0, 0.20, volleyStart - 0.04, true);
       tone(140, 48, 0.12, 'triangle', 0.18, volleyStart - 0.04, 0, true);
+    } else if (trapType === 'pendulum-scythes') {
+      tone(120, 48, 0.35, 'triangle', 0.14, 0.05, 320, true);
+      noiseBurst(0.03, 1800, 2.2, 0.11, 0.06, true);
+      filteredNoiseSweep(1.4, 240, 520, 2.4, 0.06, 0.35, true);
+    } else if (trapType === 'shrapnel-vortex') {
+      for (const latchAt of [0.06, 0.24, 0.44]) {
+        noiseBurst(0.018, 2200, 2.1, 0.12, latchAt, true);
+        tone(145, 72, 0.08, 'triangle', 0.10, latchAt, 380, true);
+      }
+      filteredNoiseSweep(Math.max(0.5, hit - 0.12), 180, 960, 2.2, 0.12, 0.12, true);
+      tone(3400, 2800, 0.06, 'sine', 0.04, 0.65, 0, true);
+      tone(3900, 3100, 0.06, 'sine', 0.04, 1.15, 0, true);
+    } else if (trapType === 'needle-loom') {
+      for (const [idx, baseFreq] of [440, 554, 659, 880].entries()) {
+        const tAt = 0.08 + idx * 0.42;
+        noiseBurst(0.012, 2900, 3.2, 0.09, tAt, true);
+        tone(baseFreq, baseFreq * 1.35, 0.36, 'sine', 0.07, tAt, 0, true);
+      }
+    } else if (trapType === 'steam-autoclave') {
+      for (const sealAt of [0.06, 0.28]) {
+        tone(95, 38, 0.18, 'triangle', 0.16, sealAt, 240, true);
+        noiseBurst(0.02, 1600, 1.9, 0.12, sealAt, true);
+      }
+      filteredNoiseSweep(Math.max(0.5, hit - 0.1), 650, 2600, 1.8, 0.11, 0.12, true);
+    } else if (trapType === 'induction-furnace') {
+      noiseBurst(0.025, 1900, 1.8, 0.18, 0.04, true);
+      tone(92, 36, 0.16, 'triangle', 0.16, 0.04, 240, true);
+      tone(60, 120, Math.max(0.5, hit - 0.08), 'sawtooth', 0.10, 0.08, 320, true);
+      tone(120, 240, Math.max(0.5, hit - 0.08), 'triangle', 0.06, 0.10, 480, true);
+    } else if (trapType === 'floor-maw') {
+      for (const pinAt of [0.05, 0.24]) {
+        tone(78, 42, 0.25, 'triangle', 0.18, pinAt, 240, true);
+        noiseBurst(0.025, 1600, 1.8, 0.14, pinAt, true);
+      }
+      filteredNoiseSweep(Math.max(0.5, hit - 0.12), 260, 720, 2.2, 0.11, 0.14, true);
+    } else if (trapType === 'flood-chamber') {
+      for (const slamAt of [0.06, 0.28]) {
+        tone(84, 34, 0.20, 'triangle', 0.18, slamAt, 220, true);
+        noiseBurst(0.03, 1400, 1.8, 0.14, slamAt, true);
+      }
+      filteredNoiseSweep(Math.max(0.5, hit - 0.10), 1600, 620, 1.4, 0.16, 0.10, true);
+    } else if (trapType === 'sentinel-sphere') {
+      filteredNoiseSweep(0.85, 680, 1240, 2.8, 0.09, 0.08, true);
+      filteredNoiseSweep(0.85, 1320, 760, 2.8, 0.10, 0.95, true);
+      noiseBurst(0.015, 3800, 3.0, 0.16, Math.max(0.1, hit - 0.12), true);
+      tone(2200, 2900, 0.08, 'triangle', 0.08, Math.max(0.1, hit - 0.12), 0, true);
+    } else if (trapType === 'gamma-pulse') {
+      tone(72, 48, 0.75, 'sawtooth', 0.14, 0.06, 220, true);
+      for (const clickAt of [0.18, 0.42, 0.62, 0.78, 0.92, 1.04, 1.15, 1.24, 1.32, 1.39]) {
+        if (clickAt < hit) noiseBurst(0.008, 4200, 3.8, 0.14, clickAt, true);
+      }
+    } else if (trapType === 'abyss-drop') {
+      tone(58, 36, 1.2, 'sawtooth', 0.08, 0.10, 180, true);
+      for (const boltAt of [0.18, 0.54, 0.92, 1.32]) {
+        if (boltAt < hit) {
+          noiseBurst(0.022, 2600, 2.0, 0.22, boltAt, true);
+          tone(145, 52, 0.14, 'triangle', 0.18, boltAt, 280, true);
+        }
+      }
+    } else if (trapType === 'sentry-turrets') {
+      tone(110, 48, 0.22, 'triangle', 0.16, 0.06, 260, true);
+      noiseBurst(0.02, 1800, 2.0, 0.14, 0.06, true);
+      tone(520, 740, 0.65, 'sine', 0.06, 0.22, 0, true);
+      tone(1820, 1820, 0.08, 'sine', 0.10, 0.96, 0, true);
+      tone(2080, 2080, 0.10, 'sine', 0.11, Math.max(0.1, hit - 0.14), 0, true);
+    } else if (trapType === 'hemorrhage-dart') {
+      const dartAt = hit * 0.35;
+      const strikeAt = hit * 0.70;
+      noiseBurst(0.015, 3600, 2.8, 0.16, dartAt, true);
+      filteredNoiseSweep(0.24, 3400, 1200, 2.6, 0.14, dartAt + 0.01, true);
+      tone(135, 52, 0.09, 'triangle', 0.16, strikeAt, 240, true);
+      filteredNoiseSweep(Math.max(0.3, hit - strikeAt), 1400, 2600, 2.2, 0.09, strikeAt + 0.02, true);
     } else {
       tone(1420, 1420, 0.055, 'sawtooth', 0.08, 0.0, 2200, true);
       tone(1620, 1620, 0.055, 'sawtooth', 0.085, 0.24, 2300, true);
@@ -869,6 +941,107 @@ export function createTerminalAudio() {
       const retStart = TRAP_CUTSCENE_TIMING.HOOK_RETRACT_START;
       tone(98, 52, 3.8, 'triangle', 0.065, retStart, 260, true);
       filteredNoiseSweep(3.6, 1650, 520, 3.0, 0.055, retStart + 0.08, true);
+      return;
+    } else if (trapType === 'pendulum-scythes') {
+      for (const sweepOff of [0.25, 0.98, 1.72]) {
+        const at = hit + sweepOff;
+        filteredNoiseSweep(0.36, 1800, 320, 1.8, 0.16, at, true);
+        tone(1680, 920, 0.28, 'triangle', 0.08, at + 0.06, 2400, true);
+      }
+      tone(74, 24, 0.42, 'sine', 0.28, hit + 0.34, 0, true);
+      noiseBurst(0.028, 1650, 1.8, 0.14, hit + 0.34, true);
+      return;
+    } else if (trapType === 'shrapnel-vortex') {
+      filteredNoiseSweep(2.6, 960, 2100, 1.5, 0.20, hit, true);
+      filteredNoiseSweep(1.8, 2100, 420, 1.8, 0.14, hit + 2.2, true);
+      for (const [idx, shardOff] of [0.15, 0.42, 0.72, 1.05, 1.42, 1.85].entries()) {
+        const chimeFreq = 3200 + (idx % 3) * 680;
+        tone(chimeFreq, chimeFreq * 0.72, 0.09, 'sine', 0.08, hit + shardOff, 0, true);
+        noiseBurst(0.02, 4200, 2.4, 0.11, hit + shardOff, true);
+      }
+      for (const scatterOff of [3.1, 3.35, 3.6, 3.85]) {
+        tone(4400 - (scatterOff - 3.1) * 900, 2600, 0.06, 'sine', 0.045, hit + scatterOff, 0, true);
+      }
+      return;
+    } else if (trapType === 'needle-loom') {
+      filteredNoiseSweep(0.28, 4200, 1800, 3.8, 0.16, hit, true);
+      tone(1760, 1720, 0.90, 'sine', 0.09, hit + 0.08, 0, true);
+      tone(2349, 2280, 0.85, 'triangle', 0.07, hit + 0.12, 0, true);
+      for (const clatterOff of [0.95, 1.25, 1.55]) {
+        tone(82, 28, 0.11, 'sine', 0.12, hit + clatterOff, 0, true);
+      }
+      return;
+    } else if (trapType === 'steam-autoclave') {
+      filteredNoiseSweep(2.8, 2800, 950, 1.2, 0.24, hit, true);
+      tone(110, 62, 1.6, 'sawtooth', 0.08, hit, 280, true);
+      filteredNoiseSweep(1.8, 3600, 1800, 4.0, 0.09, hit + 2.7, true);
+      return;
+    } else if (trapType === 'induction-furnace') {
+      tone(120, 120, 2.8, 'sawtooth', 0.18, hit, 420, true);
+      tone(240, 242, 2.8, 'triangle', 0.10, hit, 720, true);
+      filteredNoiseSweep(2.4, 1800, 620, 2.2, 0.12, hit + 0.15, true);
+      for (const pingOff of [3.0, 3.4, 3.8]) {
+        tone(1420 - (pingOff - 3.0) * 280, 1180, 0.14, 'sine', 0.04, hit + pingOff, 0, true);
+      }
+      return;
+    } else if (trapType === 'floor-maw') {
+      tone(54, 46, 2.5, 'sawtooth', 0.20, hit, 280, true);
+      filteredNoiseSweep(2.4, 1900, 650, 1.8, 0.18, hit + 0.05, true);
+      for (const sparkOff of [0.22, 0.58, 0.96, 1.40, 1.85]) {
+        noiseBurst(0.018, 3600, 2.4, 0.10, hit + sparkOff, true);
+      }
+      tone(84, 34, 0.32, 'triangle', 0.16, hit + 3.1, 220, true);
+      noiseBurst(0.028, 1300, 1.8, 0.14, hit + 3.1, true);
+      return;
+    } else if (trapType === 'flood-chamber') {
+      filteredNoiseSweep(2.6, 620, 140, 2.2, 0.22, hit, true);
+      tone(62, 34, 2.4, 'sine', 0.18, hit, 120, true);
+      for (const bubOff of [0.45, 0.88, 1.32, 1.78, 2.22]) {
+        tone(340 + bubOff * 60, 620, 0.08, 'sine', 0.05, hit + bubOff, 0, true);
+      }
+      filteredNoiseSweep(1.6, 220, 540, 2.6, 0.10, hit + 2.8, true);
+      return;
+    } else if (trapType === 'sentinel-sphere') {
+      tone(98, 36, 0.18, 'triangle', 0.22, hit + 0.34, 240, true);
+      noiseBurst(0.024, 2400, 2.0, 0.18, hit + 0.34, true);
+      tone(280, 420, 1.85, 'sawtooth', 0.14, hit + 0.36, 1200, true);
+      tone(860, 1240, 1.85, 'triangle', 0.08, hit + 0.36, 2200, true);
+      filteredNoiseSweep(1.9, 2200, 950, 2.2, 0.16, hit + 0.45, true);
+      filteredNoiseSweep(1.4, 920, 540, 2.6, 0.07, hit + 2.6, true);
+      return;
+    } else if (trapType === 'gamma-pulse') {
+      filteredNoiseSweep(2.5, 4800, 2200, 1.4, 0.18, hit, true);
+      tone(180, 184, 2.6, 'sine', 0.14, hit, 0, true);
+      tone(360, 368, 2.6, 'triangle', 0.08, hit, 900, true);
+      tone(74, 42, 0.28, 'triangle', 0.14, hit + 3.0, 200, true);
+      noiseBurst(0.024, 1500, 1.8, 0.12, hit + 3.0, true);
+      return;
+    } else if (trapType === 'abyss-drop') {
+      tone(54, 18, 0.95, 'sine', 0.34, hit, 0, true);
+      filteredNoiseSweep(2.8, 320, 1450, 1.4, 0.24, hit + 0.08, true);
+      filteredNoiseSweep(1.4, 1450, 240, 1.8, 0.14, hit + 2.5, true);
+      tone(88, 32, 0.28, 'triangle', 0.18, hit + 3.4, 220, true);
+      noiseBurst(0.028, 1300, 1.6, 0.16, hit + 3.4, true);
+      return;
+    } else if (trapType === 'sentry-turrets') {
+      for (let shot = 0; shot < 10; shot++) {
+        const at = hit + shot * 0.21;
+        tone(96, 28, 0.14, 'sine', 0.28, at, 0, true);
+        noiseBurst(0.032, 2400, 1.2, 0.26, at, true);
+        filteredNoiseSweep(0.16, 1900, 420, 1.8, 0.14, at + 0.01, true);
+        tone(3800 + (shot % 3) * 420, 3200, 0.04, 'sine', 0.04, at + 0.85, 0, true);
+      }
+      return;
+    } else if (trapType === 'hemorrhage-dart') {
+      tone(58, 125, 1.02, 'sawtooth', 0.16, hit, 340, true);
+      filteredNoiseSweep(1.0, 420, 1150, 2.2, 0.11, hit, true);
+      const burstAt = hit + 1.05;
+      tone(68, 19, 0.72, 'sine', 0.38, burstAt, 0, true);
+      noiseBurst(0.065, 1750, 1.1, 0.30, burstAt, true);
+      filteredNoiseSweep(0.85, 1600, 380, 1.4, 0.22, burstAt + 0.02, true);
+      for (const splatOff of [0.35, 0.58, 0.84, 1.12]) {
+        tone(680 - splatOff * 180, 240, 0.07, 'sine', 0.06, burstAt + splatOff, 0, true);
+      }
       return;
     } else if (trapType === 'flamethrower') {
       tone(55, 24, 0.65, 'sine', 0.34, hit, 0, true);
@@ -1121,6 +1294,44 @@ export function createTerminalAudio() {
         tone(2160, 1740, 0.05, 'triangle', 0.012, 0.08, 2600, true);
         noiseBurst(0.012, 3200, 3.2, 0.015, 0.04, true);
         tone(86, 54, 0.08, 'triangle', 0.018, 0.14, 210, true);
+      } else if (trapType === 'pendulum-scythes') {
+        tone(1420, 1180, 0.06, 'triangle', 0.015, 0, 2200, true);
+        tone(165, 132, 0.22, 'sine', 0.016, 0.05, 320, true);
+      } else if (trapType === 'shrapnel-vortex') {
+        tone(3620, 3240, 0.05, 'sine', 0.012, 0, 0, true);
+        filteredNoiseSweep(0.24, 480, 740, 2.6, 0.014, 0.03, true);
+      } else if (trapType === 'needle-loom') {
+        tone(1318, 1324, 0.26, 'sine', 0.012, 0, 0, true);
+        noiseBurst(0.01, 3100, 3.5, 0.01, 0.08, true);
+      } else if (trapType === 'steam-autoclave') {
+        filteredNoiseSweep(0.28, 2800, 1900, 3.2, 0.016, 0, true);
+        tone(420, 360, 0.09, 'sine', 0.012, 0.08, 0, true);
+      } else if (trapType === 'induction-furnace') {
+        tone(120, 120, 0.28, 'sawtooth', 0.016, 0, 260, true);
+        noiseBurst(0.01, 2400, 3.0, 0.012, 0.12, true);
+      } else if (trapType === 'floor-maw') {
+        tone(58, 52, 0.24, 'sawtooth', 0.016, 0, 160, true);
+        noiseBurst(0.012, 1650, 2.2, 0.014, 0.06, true);
+      } else if (trapType === 'flood-chamber') {
+        tone(760, 420, 0.07, 'sine', 0.015, 0, 0, true);
+        tone(620, 380, 0.06, 'sine', 0.012, 0.14, 0, true);
+        filteredNoiseSweep(0.22, 680, 420, 2.4, 0.012, 0.04, true);
+      } else if (trapType === 'sentinel-sphere') {
+        tone(740, 810, 0.24, 'sine', 0.014, 0, 0, true);
+        noiseBurst(0.01, 3400, 3.2, 0.012, 0.10, true);
+      } else if (trapType === 'gamma-pulse') {
+        for (const tickAt of [0, 0.07, 0.19]) {
+          noiseBurst(0.008, 4300, 3.8, 0.014, tickAt, true);
+        }
+      } else if (trapType === 'abyss-drop') {
+        filteredNoiseSweep(0.28, 180, 110, 2.2, 0.016, 0, true);
+        tone(380, 310, 0.06, 'triangle', 0.012, 0.08, 0, true);
+      } else if (trapType === 'sentry-turrets') {
+        tone(420, 560, 0.14, 'sine', 0.012, 0, 0, true);
+        tone(1760, 1760, 0.05, 'sine', 0.014, 0.12, 0, true);
+      } else if (trapType === 'hemorrhage-dart') {
+        filteredNoiseSweep(0.18, 2800, 1800, 3.4, 0.014, 0, true);
+        noiseBurst(0.01, 2900, 3.0, 0.012, 0.10, true);
       } else {
         // wall-press hydraulic valve bleed
         tone(68, 46, 0.20, 'triangle', 0.022, 0, 180, true);

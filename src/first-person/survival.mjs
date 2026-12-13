@@ -16,7 +16,19 @@ export const TRAP_NAMES = {
   'tesla-arc': 'Arc-flash Tesla coils',
   'sonic-shatter': 'Acoustic resonance chamber',
   'wall-press': 'Hydraulic wall press',
-  'chain-hooks': 'Barbed chain hooks'
+  'chain-hooks': 'Barbed chain hooks',
+  'pendulum-scythes': 'Counterweighted pendulum blades',
+  'shrapnel-vortex': 'Centrifugal glass tornado',
+  'needle-loom': 'Acoustic tension harp wires',
+  'steam-autoclave': 'Superheated steam autoclave',
+  'induction-furnace': 'Infrared induction kiln',
+  'floor-maw': 'Iris pit & counter-auger',
+  'flood-chamber': 'Submersion flood lock',
+  'sentinel-sphere': 'Silver sentinel drill sphere',
+  'gamma-pulse': 'Cherenkov radiation purge',
+  'abyss-drop': 'Bottomless shaft drop',
+  'sentry-turrets': 'Automated .50-cal turrets',
+  'hemorrhage-dart': 'Hyperbaric bloat dart'
 };
 
 export const SENSOR_LABELS = Object.freeze({
@@ -148,6 +160,120 @@ export function computeFirstPersonTrapBeat(
     streak = 0.06 + 0.14 * s;
     chromatic = 0.0014 + 0.0034 * s;
     vignette = 0.45 + 0.16 * s;
+  } else if (trapType === 'pendulum-scythes') {
+    pitch = originPitch + (0.62 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 2.6) * 0.24 * s;
+    roll = Math.sin(elapsed * 18) * 0.03 * s;
+    shakeAmp = 0.020 * s;
+    bloom = 0.20 + 0.24 * s;
+    streak = 0.08 + 0.16 * s;
+    chromatic = 0.0014 + 0.0028 * s;
+    vignette = 0.45 + 0.16 * s;
+  } else if (trapType === 'shrapnel-vortex') {
+    pitch = originPitch + (-0.28 + 0.56 * s - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 4.5) * 0.42 * s;
+    roll = Math.sin(elapsed * 24) * 0.065 * s;
+    shakeAmp = 0.034 * s;
+    bloom = 0.22 + 0.34 * s;
+    streak = 0.08 + 0.20 * s;
+    chromatic = 0.0016 + 0.0044 * s;
+    vignette = 0.46 + 0.20 * s;
+  } else if (trapType === 'needle-loom') {
+    pitch = originPitch + (0.14 - originPitch) * s;
+    yaw = originYaw + Math.sin(s * Math.PI * 1.8) * 0.52;
+    roll = Math.sin(elapsed * 42) * 0.028 * s;
+    shakeAmp = 0.016 * s;
+    bloom = 0.20 + 0.28 * s;
+    streak = 0.08 + 0.22 * s;
+    chromatic = 0.0014 + 0.0036 * s;
+    vignette = 0.45 + 0.16 * s;
+  } else if (trapType === 'steam-autoclave') {
+    offsetY = -0.32 * s;
+    pitch = originPitch + (0.34 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 2.4) * 0.36 * s;
+    roll = Math.sin(elapsed * 28) * 0.045 * s;
+    shakeAmp = 0.026 * s;
+    bloom = 0.24 + 0.42 * s;
+    streak = 0.05 + 0.14 * s;
+    chromatic = 0.0014 + 0.0032 * s;
+    vignette = 0.46 + 0.30 * s;
+  } else if (trapType === 'induction-furnace') {
+    offsetY = -0.26 * s;
+    pitch = originPitch + (0.24 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 2.2) * 0.42 * s;
+    roll = Math.sin(elapsed * 32) * 0.042 * s;
+    shakeAmp = 0.024 * s;
+    bloom = 0.26 + 0.52 * s;
+    streak = 0.10 + 0.24 * s;
+    chromatic = 0.0016 + 0.0038 * s;
+    vignette = 0.48 + 0.34 * s;
+  } else if (trapType === 'floor-maw') {
+    offsetY = -0.52 * s;
+    pitch = originPitch + (-0.82 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 4.2) * 0.28 * s;
+    roll = Math.sin(elapsed * 34) * 0.06 * s;
+    shakeAmp = 0.042 * s;
+    bloom = 0.22 + 0.30 * s;
+    streak = 0.06 + 0.16 * s;
+    chromatic = 0.0016 + 0.0040 * s;
+    vignette = 0.48 + 0.28 * s;
+  } else if (trapType === 'flood-chamber') {
+    offsetY = 0.28 * s;
+    pitch = originPitch + (0.72 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 2.1) * 0.34 * s;
+    roll = Math.sin(elapsed * 5.2) * 0.055 * s;
+    shakeAmp = 0.018 * s;
+    bloom = 0.22 + 0.32 * s;
+    streak = 0.06 + 0.14 * s;
+    chromatic = 0.0014 + 0.0046 * s;
+    vignette = 0.46 + 0.36 * s;
+  } else if (trapType === 'sentinel-sphere') {
+    pitch = originPitch + (0.12 + Math.sin(elapsed * 3.8) * 0.18 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 4.2) * 0.65 * s;
+    roll = Math.sin(elapsed * 26) * 0.045 * s;
+    shakeAmp = 0.022 * s;
+    bloom = 0.24 + 0.34 * s;
+    streak = 0.10 + 0.24 * s;
+    chromatic = 0.0014 + 0.0042 * s;
+    vignette = 0.45 + 0.22 * s;
+  } else if (trapType === 'gamma-pulse') {
+    offsetY = -0.34 * s;
+    pitch = originPitch + (0.28 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 3.1) * 0.32 * s;
+    roll = Math.sin(elapsed * 52) * 0.055 * s;
+    shakeAmp = 0.036 * s;
+    bloom = 0.28 + 0.62 * s;
+    streak = 0.14 + 0.32 * s;
+    chromatic = 0.0022 + 0.0075 * s;
+    vignette = 0.46 + 0.34 * s;
+  } else if (trapType === 'abyss-drop') {
+    offsetY = -0.85 * Math.pow(s, 1.8);
+    pitch = originPitch + (-1.05 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 3.6) * 0.25 * s;
+    roll = Math.sin(elapsed * 22) * 0.08 * s;
+    shakeAmp = 0.044 * s;
+    bloom = 0.20 + 0.26 * s;
+    streak = 0.08 + 0.22 * s;
+    chromatic = 0.0018 + 0.0046 * s;
+    vignette = 0.48 + 0.40 * s;
+  } else if (trapType === 'sentry-turrets') {
+    pitch = originPitch + (0.48 - originPitch) * s;
+    yaw = originYaw + Math.sin(s * Math.PI * 2.2) * 0.68;
+    roll = Math.sin(elapsed * 30) * 0.04 * s;
+    shakeAmp = 0.032 * s;
+    bloom = 0.24 + 0.42 * s;
+    streak = 0.12 + 0.28 * s;
+    chromatic = 0.0016 + 0.0044 * s;
+    vignette = 0.46 + 0.24 * s;
+  } else if (trapType === 'hemorrhage-dart') {
+    pitch = originPitch + (-0.22 + Math.sin(elapsed * 8.5) * 0.08 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 6.4) * 0.28 * s;
+    roll = Math.sin(elapsed * 19) * 0.065 * s;
+    shakeAmp = 0.028 * s;
+    bloom = 0.22 + 0.36 * s;
+    streak = 0.06 + 0.14 * s;
+    chromatic = 0.0018 + 0.0052 * s;
+    vignette = 0.48 + 0.38 * s;
   }
 
   out.pitch = pitch;

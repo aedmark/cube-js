@@ -684,6 +684,72 @@ export function createFallenFigure(T) {
       return;
     }
 
+    if (trapType === 'induction-furnace') {
+      burnProgress = clamp01(tElapsed / 1.9);
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = true;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+
+      for (const entry of trackedMats) {
+        entry.mat.color.copy(entry.baseColor).lerp(charColor, burnProgress * 0.92);
+        entry.mat.roughness = lerp(entry.baseRough, 0.96, burnProgress);
+        entry.mat.emissive?.setRGB(1.0, 0.22, 0.03);
+        if ('emissiveIntensity' in entry.mat) {
+          const ember = tElapsed < 2.2 ? (0.58 + 0.28 * Math.sin(tElapsed * 24)) : 0.16;
+          entry.mat.emissiveIntensity = burnProgress * ember;
+        }
+      }
+
+      for (let i = 0; i < bodySmokeCount; i++) {
+        const jName = bodyFireJoints[(i * 3) % bodyFireJoints.length];
+        ragdoll.getJointPosition(jName, jointScratch);
+        const phase = ((tElapsed * 0.72 + i * 0.27) % 1.0);
+        const swirl = tElapsed * 1.2 + i;
+        bodySmokePos[i * 3] = jointScratch.x + Math.cos(swirl) * (0.12 + phase * 0.48);
+        bodySmokePos[i * 3 + 1] = jointScratch.y + 0.20 + phase * 2.4;
+        bodySmokePos[i * 3 + 2] = jointScratch.z + Math.sin(swirl) * (0.12 + phase * 0.48);
+      }
+      bodySmokeAttr.needsUpdate = true;
+      bodySmokeMat.opacity = 0.16 + burnProgress * 0.34;
+      return;
+    }
+
+    if (trapType === 'gamma-pulse') {
+      burnProgress = clamp01(tElapsed / 2.1);
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = true;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+
+      for (const entry of trackedMats) {
+        entry.mat.color.copy(entry.baseColor).lerp(charColor, burnProgress * 0.84);
+        entry.mat.roughness = lerp(entry.baseRough, 0.92, burnProgress);
+        entry.mat.emissive?.setRGB(0.16, 0.66, 1.0);
+        if ('emissiveIntensity' in entry.mat) {
+          const rad = tElapsed < 2.4 ? (0.72 + 0.24 * Math.sin(tElapsed * 36)) : 0.18;
+          entry.mat.emissiveIntensity = burnProgress * rad;
+        }
+      }
+
+      for (let i = 0; i < bodySmokeCount; i++) {
+        const jName = bodyFireJoints[(i * 3) % bodyFireJoints.length];
+        ragdoll.getJointPosition(jName, jointScratch);
+        const phase = ((tElapsed * 0.68 + i * 0.29) % 1.0);
+        const swirl = tElapsed * 1.4 + i;
+        bodySmokePos[i * 3] = jointScratch.x + Math.cos(swirl) * (0.10 + phase * 0.42);
+        bodySmokePos[i * 3 + 1] = jointScratch.y + 0.18 + phase * 2.1;
+        bodySmokePos[i * 3 + 2] = jointScratch.z + Math.sin(swirl) * (0.10 + phase * 0.42);
+      }
+      bodySmokeAttr.needsUpdate = true;
+      bodySmokeMat.opacity = 0.14 + burnProgress * 0.26;
+      return;
+    }
+
     if (trapType === 'acid-spray') {
       meltProgress = clamp01((tElapsed - 0.30) / 2.6);
       bodyFirePoints.visible = false;
@@ -741,6 +807,60 @@ export function createFallenFigure(T) {
       bodyArcPoints.visible = false;
       if (tElapsed >= 1.35) {
         stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 1.35, 1.35, 1.15);
+      }
+      return;
+    }
+
+    if (trapType === 'pendulum-scythes') {
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = false;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+      if (tElapsed >= 0.40) {
+        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 0.40, 0.92, 0.72);
+      }
+      return;
+    }
+
+    if (trapType === 'needle-loom') {
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = false;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+      if (tElapsed >= 0.46) {
+        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 0.46, 0.58, 0.45);
+      }
+      return;
+    }
+
+    if (trapType === 'hemorrhage-dart') {
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = false;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+      if (tElapsed < 1.05) {
+        const bloat = smooth01(tElapsed / 1.05);
+        const pulse = 0.6 + 0.4 * Math.sin(tElapsed * 28);
+        for (const seg of allSegments) {
+          seg.scale.set(1 + bloat * 0.72, 1 + bloat * 0.24, 1 + bloat * 0.72);
+        }
+        for (const entry of trackedMats) {
+          entry.mat.emissive?.setRGB(0.78, 0.08, 0.10);
+          if ('emissiveIntensity' in entry.mat) entry.mat.emissiveIntensity = bloat * (0.45 + 0.45 * pulse);
+        }
+      } else {
+        for (const seg of allSegments) seg.scale.set(1, 1, 1);
+        for (const entry of trackedMats) {
+          entry.mat.color.copy(entry.baseColor).lerp(charColor, 0.35);
+          if ('emissiveIntensity' in entry.mat) entry.mat.emissiveIntensity = 0.15;
+        }
+        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 1.05, 1.45, 1.25);
       }
       return;
     }

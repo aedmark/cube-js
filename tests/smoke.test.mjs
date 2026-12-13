@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { TRAP_TYPES } from '../src/lattice.mjs';
 
 const ROOT = path.resolve('.');
 const BASELINE_PATH = path.join(ROOT, 'tests', 'perf-baseline.json');
@@ -201,7 +202,7 @@ test('P6-04 headless Playwright WebGL smoke test', { timeout: 240000 }, async ()
     await page.waitForSelector('[data-settings-modal]:not([hidden])', { timeout: 10000 });
     await page.waitForSelector('[data-sandbox-trap]:not([disabled])', { timeout: 10000 });
     const sandboxOptionCount = await page.locator('[data-sandbox-trap] option').count();
-    assert.equal(sandboxOptionCount, 11, `expected 11 sandbox trap options, got: ${sandboxOptionCount}`);
+    assert.equal(sandboxOptionCount, TRAP_TYPES.length, `expected ${TRAP_TYPES.length} sandbox trap options, got: ${sandboxOptionCount}`);
     await page.selectOption('[data-sandbox-trap]', 'flamethrower');
     await page.click('[data-sandbox-trigger]');
     await page.waitForSelector('[data-settings-modal]', { state: 'hidden', timeout: 10000 });
