@@ -5,7 +5,7 @@ export const BOOT_PICKUP_RADIUS = 2.6;
 export const WARM_PROBE_CHARGES = 3;
 export const WALL_KNOCK_NOISE = 0.64;
 export const BOOT_IMPACT_NOISE_SCALE = 0.12;
-export const BOOT_DESTROYING_TRAPS = new Set(['flamethrower', 'acid-spray', 'laser-grid', 'razor-wire']);
+export const BOOT_DESTROYING_TRAPS = new Set(['flamethrower', 'acid-spray', 'laser-grid', 'ferrofluid-orb']);
 
 export function computeBootImpactNoise(impactSpeed, hitDoor = false) {
   const spd = Number.isFinite(impactSpeed) && impactSpeed > 0 ? impactSpeed : 0;

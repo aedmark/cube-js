@@ -79,7 +79,7 @@ test('P8-01 createTerminalAudio degrades safely without Web Audio in Node', () =
   audio.hatch(false, null, true);
   audio.dock();
   audio.alarm();
-  audio.trapSequence('razor-wire');
+  audio.trapSequence('ferrofluid-orb');
   audio.trapSequence('flamethrower');
   audio.trapSequence('acid-spray');
   audio.trapSequence('spike-array');
@@ -97,7 +97,7 @@ test('P8-01 createTerminalAudio degrades safely without Web Audio in Node', () =
   audio.trapSequence('sentry-turrets');
   audio.trapSequence('hemorrhage-dart');
   for (const type of [
-    'razor-wire', 'flamethrower', 'acid-spray', 'spike-array',
+    'ferrofluid-orb', 'flamethrower', 'acid-spray', 'spike-array',
     'laser-grid', 'cryo-vent', 'gravity-well', 'tesla-arc', 'sonic-shatter', 'wall-press',
     'chain-hooks', 'pendulum-scythes', 'shrapnel-vortex', 'needle-loom', 'steam-autoclave',
     'induction-furnace', 'floor-maw', 'flood-chamber', 'sentinel-sphere', 'gamma-pulse',
@@ -108,8 +108,8 @@ test('P8-01 createTerminalAudio degrades safely without Web Audio in Node', () =
   audio.hatch(true, { x: 0, y: 0, z: -7 });
   audio.hatch(false, { x: 7, y: 0, z: 0 });
   audio.bootImpact(0.7, false, { x: 1, y: -6.7, z: -2 });
-  audio.trapSequence('razor-wire', { x: 0, y: -1, z: -4 });
-  audio.trapTell('razor-wire', { x: 0, y: 0, z: -7 });
+  audio.trapSequence('ferrofluid-orb', { x: 0, y: -1, z: -4 });
+  audio.trapTell('ferrofluid-orb', { x: 0, y: 0, z: -7 });
   audio.shiftRumble(false, false, { x: 1, y: 0, z: 0 });
   audio.shiftRumble(false, true, { x: 0, y: 1, z: 0 });
   audio.shiftRumble(false);

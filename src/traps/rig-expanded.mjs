@@ -1,8 +1,18 @@
 import { INTERIOR_SIZE_FEET } from '../lattice.mjs';
-import { HALF, TRAP_CUTSCENE_TIMING, clamp01, lerp, smooth01 } from './shared.mjs';
+import {
+  FLOOR_HATCH_TOP,
+  HALF,
+  TRAP_CUTSCENE_TIMING,
+  chamberFloorY,
+  clamp01,
+  createBloodPool,
+  createWallBloodSplatters,
+  lerp,
+  smooth01
+} from './shared.mjs';
 
 export function createExpandedTraps(T, { root, trapLight, maps }) {
-  const { puffMap } = maps;
+  const { puffMap, dropletSpriteMap, bloodSplatterMap } = maps;
   const up = new T.Vector3(0, 1, 0);
 
   // 5. LASER / PLASMA GRID
@@ -89,6 +99,61 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   hLaserSheet.visible = false;
   vLaserSheet.visible = false;
   laserGroup.add(hLaserSheet, vLaserSheet);
+
+  const laserBloodPool = createBloodPool(T, {
+    bloodMap: bloodSplatterMap,
+    outerRadius: 3.6,
+    hatchRadius: 2.34,
+    color: '#640509'
+  });
+  laserGroup.add(laserBloodPool.group);
+
+  const laserWallBlood = createWallBloodSplatters(T, {
+    bloodMap: bloodSplatterMap,
+    count: 16,
+    seed: 0x51a7,
+    walls: ['+x', '-x', '+z', '-z']
+  });
+  laserGroup.add(laserWallBlood.group);
+
+  const laserBloodCount = 140;
+  const laserBloodPos = new Float32Array(laserBloodCount * 3);
+  const laserBloodGeo = new T.BufferGeometry();
+  const laserBloodAttr = new T.BufferAttribute(laserBloodPos, 3);
+  laserBloodGeo.setAttribute('position', laserBloodAttr);
+  const laserBloodMat = new T.PointsMaterial({
+    color: '#b80c12',
+    map: dropletSpriteMap || puffMap || null,
+    size: 0.38,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const laserBloodPoints = new T.Points(laserBloodGeo, laserBloodMat);
+  laserBloodPoints.visible = false;
+  laserBloodPoints.frustumCulled = false;
+  laserGroup.add(laserBloodPoints);
+
+  const laserBloodSeeds = [];
+  let lbSeed = 0x51b3;
+  const lbRand = () => {
+    lbSeed = (lbSeed * 16807) % 2147483647;
+    return (lbSeed - 1) / 2147483646;
+  };
+  for (let i = 0; i < laserBloodCount; i++) {
+    const ang = lbRand() * Math.PI * 2;
+    const rad = 0.25 + lbRand() * 2.4;
+    laserBloodSeeds.push({
+      startX: (lbRand() - 0.5) * 0.9,
+      startY: -HALF + 1.0 + lbRand() * 3.8,
+      startZ: (lbRand() - 0.5) * 0.9,
+      endX: Math.cos(ang) * rad,
+      endZ: Math.sin(ang) * rad,
+      phase: lbRand(),
+      speed: 0.85 + lbRand() * 0.65
+    });
+  }
+
   root.add(laserGroup);
   let laserScarHeat = 0;
 
@@ -126,6 +191,12 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   frostFloor.position.y = -HALF + 0.025;
   frostFloor.visible = false;
   cryoGroup.add(frostFloor);
+
+  const hatchFrost = new T.Mesh(new T.PlaneGeometry(4.65, 4.65), frostFloorMat);
+  hatchFrost.rotation.x = -Math.PI / 2;
+  hatchFrost.position.y = FLOOR_HATCH_TOP;
+  hatchFrost.visible = false;
+  cryoGroup.add(hatchFrost);
 
   const cryoFogCount = 180;
   const cryoFogPos = new Float32Array(cryoFogCount * 3);
@@ -463,18 +534,38 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   }
 
   const sonicShardCount = 140;
-  const sonicShardGeo = new T.ConeGeometry(0.22, 0.42, 3);
-  sonicShardGeo.scale(1, 1, 0.14);
-  const sonicShardMat = new T.MeshStandardMaterial({
-    color: '#d8eeff',
-    emissive: new T.Color('#384e60'),
-    emissiveIntensity: 0.35,
-    metalness: 0.35,
-    roughness: 0.12,
+  const sonicShardShape = new T.Shape();
+  sonicShardShape.moveTo(0.02, 0.25);
+  sonicShardShape.lineTo(0.19, 0.03);
+  sonicShardShape.lineTo(0.11, -0.20);
+  sonicShardShape.lineTo(-0.14, -0.16);
+  sonicShardShape.lineTo(-0.18, 0.09);
+  sonicShardShape.closePath();
+  const sonicShardGeo = new T.ExtrudeGeometry(sonicShardShape, {
+    depth: 0.018,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.006,
+    bevelSegments: 1
+  });
+  sonicShardGeo.center();
+  const sonicShardMat = new T.MeshPhysicalMaterial({
+    color: '#a2d8e6',
+    emissive: new T.Color('#102832'),
+    emissiveIntensity: 0.14,
+    metalness: 0.12,
+    roughness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    reflectivity: 1.0,
+    ior: 1.52,
     transparent: true,
-    opacity: 0.82
+    opacity: 0.46,
+    side: T.DoubleSide,
+    depthWrite: false
   });
   const sonicShardInst = new T.InstancedMesh(sonicShardGeo, sonicShardMat, sonicShardCount);
+  sonicShardInst.frustumCulled = false;
   sonicShardInst.visible = false;
   const sonicShardMeta = [];
   const sonicMat4 = new T.Matrix4();
@@ -514,8 +605,200 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     });
   }
   sonicGroup.add(sonicShardInst);
+
+  // Cranial rupture giblets, skull shards, arterial mist & floor-hatch gore pool
+  const sonicGibletCount = 44;
+  const sonicGibletGeo = new T.IcosahedronGeometry(0.11, 0);
+  const sonicGibletMat = new T.MeshStandardMaterial({
+    color: '#8f0d14',
+    emissive: new T.Color('#280204'),
+    emissiveIntensity: 0.25,
+    roughness: 0.20,
+    metalness: 0.08
+  });
+  const sonicGibletInst = new T.InstancedMesh(sonicGibletGeo, sonicGibletMat, sonicGibletCount);
+  sonicGibletInst.frustumCulled = false;
+  sonicGibletInst.visible = false;
+  const sonicGibletMeta = [];
+  for (let i = 0; i < sonicGibletCount; i++) {
+    const az = shRand() * Math.PI * 2;
+    const elev = -0.15 + shRand() * 1.15;
+    const spd = 4.2 + shRand() * 7.8;
+    sonicGibletMeta.push({
+      vx: Math.cos(az) * Math.cos(elev) * spd,
+      vy: Math.sin(elev) * spd + 3.2,
+      vz: Math.sin(az) * Math.cos(elev) * spd,
+      rx: shRand() * Math.PI * 2,
+      ry: shRand() * Math.PI * 2,
+      rz: shRand() * Math.PI * 2,
+      wx: (shRand() - 0.5) * 14,
+      wy: (shRand() - 0.5) * 14,
+      wz: (shRand() - 0.5) * 14,
+      sx: 0.72 + shRand() * 0.95,
+      sy: 0.52 + shRand() * 0.65,
+      sz: 0.68 + shRand() * 0.95
+    });
+  }
+  sonicGroup.add(sonicGibletInst);
+
+  const sonicBoneCount = 24;
+  const sonicBoneGeo = new T.BoxGeometry(0.15, 0.032, 0.11);
+  const sonicBoneMat = new T.MeshStandardMaterial({
+    color: '#ded4c0',
+    roughness: 0.52,
+    metalness: 0.05
+  });
+  const sonicBoneInst = new T.InstancedMesh(sonicBoneGeo, sonicBoneMat, sonicBoneCount);
+  sonicBoneInst.frustumCulled = false;
+  sonicBoneInst.visible = false;
+  const sonicBoneMeta = [];
+  for (let i = 0; i < sonicBoneCount; i++) {
+    const az = shRand() * Math.PI * 2;
+    const elev = 0.05 + shRand() * 1.05;
+    const spd = 5.0 + shRand() * 8.2;
+    sonicBoneMeta.push({
+      vx: Math.cos(az) * Math.cos(elev) * spd,
+      vy: Math.sin(elev) * spd + 3.6,
+      vz: Math.sin(az) * Math.cos(elev) * spd,
+      rx: shRand() * Math.PI * 2,
+      ry: shRand() * Math.PI * 2,
+      rz: shRand() * Math.PI * 2,
+      wx: (shRand() - 0.5) * 16,
+      wy: (shRand() - 0.5) * 16,
+      wz: (shRand() - 0.5) * 16,
+      sc: 0.65 + shRand() * 0.85
+    });
+  }
+  sonicGroup.add(sonicBoneInst);
+
+  const sonicBloodCount = 220;
+  const sonicBloodPos = new Float32Array(sonicBloodCount * 3);
+  const sonicBloodVel = new Float32Array(sonicBloodCount * 3);
+  for (let i = 0; i < sonicBloodCount; i++) {
+    const az = shRand() * Math.PI * 2;
+    const elev = -0.35 + shRand() * 1.45;
+    const spd = 3.0 + shRand() * 9.5;
+    sonicBloodVel[i * 3] = Math.cos(az) * Math.cos(elev) * spd;
+    sonicBloodVel[i * 3 + 1] = Math.sin(elev) * spd + 2.4;
+    sonicBloodVel[i * 3 + 2] = Math.sin(az) * Math.cos(elev) * spd;
+  }
+  const sonicBloodGeo = new T.BufferGeometry();
+  const sonicBloodAttr = new T.BufferAttribute(sonicBloodPos, 3);
+  sonicBloodGeo.setAttribute('position', sonicBloodAttr);
+  const sonicBloodMat = new T.PointsMaterial({
+    color: '#b80a10',
+    map: dropletSpriteMap || puffMap || null,
+    size: 0.42,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const sonicBloodPoints = new T.Points(sonicBloodGeo, sonicBloodMat);
+  sonicBloodPoints.visible = false;
+  sonicBloodPoints.frustumCulled = false;
+  sonicGroup.add(sonicBloodPoints);
+
+  const sonicBloodPool = createBloodPool(T, {
+    bloodMap: bloodSplatterMap,
+    outerRadius: 3.9,
+    hatchRadius: 2.34,
+    color: '#6a0509'
+  });
+  sonicGroup.add(sonicBloodPool.group);
+
+  const sonicWallBlood = createWallBloodSplatters(T, {
+    bloodMap: bloodSplatterMap,
+    count: 24,
+    seed: 0x9091,
+    walls: ['+x', '-x', '+z', '-z']
+  });
+  sonicGroup.add(sonicWallBlood.group);
+
   root.add(sonicGroup);
   let sonicShattered = false;
+
+  function writeSonicGore(tSinceShatter) {
+    const t = Math.max(0, tSinceShatter);
+    const limit = HALF - 0.14;
+    const grav = 24.0;
+    const headY = -HALF + 5.15;
+
+    for (let i = 0; i < sonicGibletCount; i++) {
+      const m = sonicGibletMeta[i];
+      const rawY = headY + m.vy * t - 0.5 * grav * t * t;
+      const fx = Math.max(-limit, Math.min(limit, m.vx * t));
+      const fz = Math.max(-limit, Math.min(limit, m.vz * t));
+      const floorY = chamberFloorY(fx, fz, 0.05);
+      const settled = rawY <= floorY;
+      const tFlight = settled
+        ? Math.min(t, (m.vy + Math.sqrt(Math.max(0, m.vy * m.vy + 2 * grav * (headY - floorY)))) / grav)
+        : t;
+      const px = Math.max(-limit, Math.min(limit, m.vx * tFlight));
+      const pz = Math.max(-limit, Math.min(limit, m.vz * tFlight));
+      const py = settled ? chamberFloorY(px, pz, 0.045) : rawY;
+      sonicPos.set(px, py, pz);
+      if (settled) {
+        sonicEuler.set(m.rx + m.wx * tFlight, m.ry + m.wy * tFlight, m.rz);
+        sonicScale.set(m.sx * 1.25, m.sy * 0.45, m.sz * 1.25);
+      } else {
+        sonicEuler.set(m.rx + m.wx * t, m.ry + m.wy * t, m.rz + m.wz * t);
+        sonicScale.set(m.sx, m.sy, m.sz);
+      }
+      sonicQuat.setFromEuler(sonicEuler);
+      sonicMat4.compose(sonicPos, sonicQuat, sonicScale);
+      sonicGibletInst.setMatrixAt(i, sonicMat4);
+    }
+    sonicGibletInst.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < sonicBoneCount; i++) {
+      const m = sonicBoneMeta[i];
+      const rawY = headY + m.vy * t - 0.5 * grav * t * t;
+      const fx = Math.max(-limit, Math.min(limit, m.vx * t));
+      const fz = Math.max(-limit, Math.min(limit, m.vz * t));
+      const floorY = chamberFloorY(fx, fz, 0.03);
+      const settled = rawY <= floorY;
+      const tFlight = settled
+        ? Math.min(t, (m.vy + Math.sqrt(Math.max(0, m.vy * m.vy + 2 * grav * (headY - floorY)))) / grav)
+        : t;
+      const px = Math.max(-limit, Math.min(limit, m.vx * tFlight));
+      const pz = Math.max(-limit, Math.min(limit, m.vz * tFlight));
+      const py = settled ? chamberFloorY(px, pz, 0.025) : rawY;
+      sonicPos.set(px, py, pz);
+      if (settled) {
+        sonicEuler.set(0, m.ry + m.wy * tFlight, 0);
+      } else {
+        sonicEuler.set(m.rx + m.wx * t, m.ry + m.wy * t, m.rz + m.wz * t);
+      }
+      sonicQuat.setFromEuler(sonicEuler);
+      sonicScale.setScalar(m.sc);
+      sonicMat4.compose(sonicPos, sonicQuat, sonicScale);
+      sonicBoneInst.setMatrixAt(i, sonicMat4);
+    }
+    sonicBoneInst.instanceMatrix.needsUpdate = true;
+
+    const mistFade = clamp01(t / 1.8);
+    sonicBloodPoints.visible = mistFade < 0.98;
+    sonicBloodMat.opacity = 0.94 * (1 - mistFade);
+    if (sonicBloodPoints.visible) {
+      for (let i = 0; i < sonicBloodCount; i++) {
+        const vx = sonicBloodVel[i * 3];
+        const vy = sonicBloodVel[i * 3 + 1];
+        const vz = sonicBloodVel[i * 3 + 2];
+        const px = Math.max(-limit, Math.min(limit, vx * t));
+        const pz = Math.max(-limit, Math.min(limit, vz * t));
+        const floorY = chamberFloorY(px, pz, 0.025);
+        const py = Math.max(floorY, headY + vy * t - 0.5 * grav * t * t);
+        sonicBloodPos[i * 3] = px;
+        sonicBloodPos[i * 3 + 1] = py;
+        sonicBloodPos[i * 3 + 2] = pz;
+      }
+      sonicBloodAttr.needsUpdate = true;
+    }
+
+    const poolT = smooth01(t / 1.35);
+    sonicBloodPool.setProgress(poolT * 0.96, lerp(0.24, 1.0, poolT), 0, 0);
+    sonicWallBlood.setOpacity(lerp(0, 0.88, smooth01(t / 0.72)));
+  }
 
   function writeSonicShards(tSinceShatter) {
     const t = Math.max(0, tSinceShatter);
@@ -567,6 +850,223 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   root.add(pressGroup);
   let pressClosure = 0;
 
+  // Hydraulic strawberry-jam crush pulp, high-pressure ±Z seam spray, moving wall smears & drips
+  const pressMat4 = new T.Matrix4();
+  const pressPos = new T.Vector3();
+  const pressQuat = new T.Quaternion();
+  const pressEuler = new T.Euler();
+  const pressScale = new T.Vector3();
+  let psSeed = 4919;
+  const prRand = () => {
+    psSeed = (psSeed * 16807) % 2147483647;
+    return (psSeed - 1) / 2147483646;
+  };
+
+  const pressPulpCount = 56;
+  const pressPulpGeo = new T.IcosahedronGeometry(0.14, 1);
+  const pressPulpMat = new T.MeshStandardMaterial({
+    color: '#9b0c18',
+    emissive: new T.Color('#2e0206'),
+    emissiveIntensity: 0.22,
+    roughness: 0.14,
+    metalness: 0.06
+  });
+  const pressPulpInst = new T.InstancedMesh(pressPulpGeo, pressPulpMat, pressPulpCount);
+  pressPulpInst.frustumCulled = false;
+  pressPulpInst.visible = false;
+  const pressPulpMeta = [];
+  for (let i = 0; i < pressPulpCount; i++) {
+    const dirZ = (i & 1) ? 1 : -1;
+    const speedZ = 4.6 + prRand() * 8.4;
+    pressPulpMeta.push({
+      y0: -HALF + 1.0 + prRand() * 4.2,
+      vx: (prRand() - 0.5) * 2.2,
+      vy: 1.4 + prRand() * 6.2,
+      vz: dirZ * speedZ,
+      rx: prRand() * Math.PI * 2,
+      ry: prRand() * Math.PI * 2,
+      rz: prRand() * Math.PI * 2,
+      wx: (prRand() - 0.5) * 14,
+      wy: (prRand() - 0.5) * 14,
+      wz: (prRand() - 0.5) * 14,
+      sx: 0.72 + prRand() * 0.95,
+      sy: 0.52 + prRand() * 0.65,
+      sz: 0.72 + prRand() * 0.95
+    });
+  }
+  pressGroup.add(pressPulpInst);
+
+  const pressSprayCount = 260;
+  const pressSprayPos = new Float32Array(pressSprayCount * 3);
+  const pressSprayMeta = [];
+  for (let i = 0; i < pressSprayCount; i++) {
+    const dirZ = (i & 1) ? 1 : -1;
+    const spd = 4.2 + prRand() * 11.5;
+    pressSprayMeta.push({
+      y0: -HALF + 0.9 + prRand() * 4.4,
+      vx: (prRand() - 0.5) * 2.6,
+      vy: -0.8 + prRand() * 6.8,
+      vz: dirZ * spd
+    });
+  }
+  const pressSprayGeo = new T.BufferGeometry();
+  const pressSprayAttr = new T.BufferAttribute(pressSprayPos, 3);
+  pressSprayGeo.setAttribute('position', pressSprayAttr);
+  const pressSprayMat = new T.PointsMaterial({
+    color: '#b80a16',
+    map: dropletSpriteMap || puffMap || null,
+    size: 0.48,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const pressSprayPoints = new T.Points(pressSprayGeo, pressSprayMat);
+  pressSprayPoints.visible = false;
+  pressSprayPoints.frustumCulled = false;
+  pressGroup.add(pressSprayPoints);
+
+  const pressSmearGeo = new T.PlaneGeometry(4.6, 5.4);
+  const pressSmearMat = new T.MeshStandardMaterial({
+    color: '#820812',
+    map: bloodSplatterMap || null,
+    transparent: true,
+    opacity: 0,
+    roughness: 0.14,
+    metalness: 0.05,
+    depthWrite: false,
+    side: T.DoubleSide
+  });
+  const pressLeftSmear = new T.Mesh(pressSmearGeo, pressSmearMat);
+  pressLeftSmear.rotation.y = Math.PI / 2;
+  pressLeftSmear.position.set(-pressRestX + 0.05, -HALF + 3.0, 0);
+  pressLeftSmear.visible = false;
+  const pressRightSmear = new T.Mesh(pressSmearGeo, pressSmearMat);
+  pressRightSmear.rotation.y = -Math.PI / 2;
+  pressRightSmear.position.set(pressRestX - 0.05, -HALF + 3.0, 0);
+  pressRightSmear.visible = false;
+  pressGroup.add(pressLeftSmear, pressRightSmear);
+
+  const pressDripCount = 24;
+  const pressDripGeo = new T.SphereGeometry(0.11, 8, 6);
+  pressDripGeo.scale(0.65, 2.4, 0.35);
+  const pressDripInst = new T.InstancedMesh(pressDripGeo, pressPulpMat, pressDripCount);
+  pressDripInst.frustumCulled = false;
+  pressDripInst.visible = false;
+  const pressDripMeta = [];
+  for (let i = 0; i < pressDripCount; i++) {
+    pressDripMeta.push({
+      side: (i & 1) ? 1 : -1,
+      z: (prRand() - 0.5) * 3.6,
+      y0: -HALF + 2.2 + prRand() * 2.9,
+      speed: 0.55 + prRand() * 1.15,
+      sc: 0.68 + prRand() * 0.92
+    });
+  }
+  pressGroup.add(pressDripInst);
+
+  const pressJamPool = createBloodPool(T, {
+    bloodMap: bloodSplatterMap,
+    outerRadius: 4.1,
+    hatchRadius: 2.34,
+    color: '#7a0712'
+  });
+  pressGroup.add(pressJamPool.group);
+
+  const pressWallBlood = createWallBloodSplatters(T, {
+    bloodMap: bloodSplatterMap,
+    count: 20,
+    seed: 0xa110,
+    walls: ['+z', '-z']
+  });
+  pressGroup.add(pressWallBlood.group);
+
+  function resetPressGore() {
+    pressPulpInst.visible = false;
+    pressSprayPoints.visible = false;
+    pressSprayMat.opacity = 0;
+    pressLeftSmear.visible = false;
+    pressRightSmear.visible = false;
+    pressSmearMat.opacity = 0;
+    pressDripInst.visible = false;
+    pressJamPool.reset();
+    pressWallBlood.reset();
+  }
+
+  function writePressGore(tSinceCrush, wallX, retT) {
+    const t = Math.max(0, tSinceCrush);
+    const limit = HALF - 0.14;
+    const grav = 24.0;
+
+    pressPulpInst.visible = true;
+    for (let i = 0; i < pressPulpCount; i++) {
+      const m = pressPulpMeta[i];
+      const rawY = m.y0 + m.vy * t - 0.5 * grav * t * t;
+      const fx = Math.max(-limit, Math.min(limit, m.vx * t));
+      const fz = Math.max(-limit, Math.min(limit, m.vz * t));
+      const floorY = chamberFloorY(fx, fz, 0.03);
+      const settled = rawY <= floorY;
+      const tFlight = settled
+        ? Math.min(t, (m.vy + Math.sqrt(Math.max(0, m.vy * m.vy + 2 * grav * (m.y0 - floorY)))) / grav)
+        : t;
+      const px = Math.max(-limit, Math.min(limit, m.vx * tFlight));
+      const pz = Math.max(-limit, Math.min(limit, m.vz * tFlight));
+      const py = settled ? chamberFloorY(px, pz, 0.03) : rawY;
+      pressPos.set(px, py, pz);
+      if (settled) {
+        pressEuler.set(0, m.ry, 0);
+        pressScale.set(m.sx * 1.45, m.sy * 0.28, m.sz * 1.45);
+      } else {
+        pressEuler.set(m.rx + m.wx * t, m.ry + m.wy * t, m.rz + m.wz * t);
+        pressScale.set(m.sx, m.sy, m.sz);
+      }
+      pressQuat.setFromEuler(pressEuler);
+      pressMat4.compose(pressPos, pressQuat, pressScale);
+      pressPulpInst.setMatrixAt(i, pressMat4);
+    }
+    pressPulpInst.instanceMatrix.needsUpdate = true;
+
+    const sprayFade = clamp01(1 - (t - 0.45) / 1.45);
+    pressSprayPoints.visible = sprayFade > 0.02;
+    if (pressSprayPoints.visible) {
+      for (let i = 0; i < pressSprayCount; i++) {
+        const s = pressSprayMeta[i];
+        const rawY = s.y0 + s.vy * t - 0.5 * grav * t * t;
+        const sx = Math.max(-limit, Math.min(limit, s.vx * t));
+        const sz = Math.max(-limit, Math.min(limit, s.vz * t));
+        const sy = Math.max(chamberFloorY(sx, sz, 0.02), rawY);
+        pressSprayPos[i * 3] = sx;
+        pressSprayPos[i * 3 + 1] = sy;
+        pressSprayPos[i * 3 + 2] = sz;
+      }
+      pressSprayAttr.needsUpdate = true;
+      pressSprayMat.opacity = 0.92 * sprayFade;
+    }
+
+    const smearOp = lerp(0.88, 0.72, retT);
+    pressLeftSmear.visible = true;
+    pressRightSmear.visible = true;
+    pressLeftSmear.position.set(-wallX + 0.05, -HALF + 3.0, 0);
+    pressRightSmear.position.set(wallX - 0.05, -HALF + 3.0, 0);
+    pressSmearMat.opacity = smearOp;
+
+    pressDripInst.visible = true;
+    for (let i = 0; i < pressDripCount; i++) {
+      const d = pressDripMeta[i];
+      const slide = Math.min(d.y0 - (-HALF + 0.35), t * d.speed * 0.42);
+      pressPos.set(d.side * (wallX - 0.06), d.y0 - slide, d.z);
+      pressEuler.set(0, Math.PI / 2, 0);
+      pressQuat.setFromEuler(pressEuler);
+      pressScale.set(d.sc, d.sc * (1 + Math.min(0.85, t * 0.22)), d.sc);
+      pressMat4.compose(pressPos, pressQuat, pressScale);
+      pressDripInst.setMatrixAt(i, pressMat4);
+    }
+    pressDripInst.instanceMatrix.needsUpdate = true;
+
+    const poolT = smooth01(t / 1.15);
+    pressJamPool.setProgress(poolT * 0.96, lerp(0.28, 1.0, poolT), 0, 0);
+    pressWallBlood.setOpacity(lerp(0, 0.88, smooth01(t / 0.55)));
+  }
+
   function updatePressSparks(tNow, wallX, amp) {
     pressSparkPoints.visible = true;
     for (let i = 0; i < pressSparkCount; i++) {
@@ -585,28 +1085,31 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   const hookGroup = new T.Group();
   hookGroup.visible = false;
   const hookIronMat = new T.MeshStandardMaterial({
-    color: '#2b282b',
-    metalness: 0.90,
-    roughness: 0.34
+    color: '#565c66',
+    emissive: new T.Color('#1c1412'),
+    emissiveIntensity: 0.35,
+    metalness: 0.88,
+    roughness: 0.30
   });
   const hookSteelMat = new T.MeshStandardMaterial({
-    color: '#787e86',
-    metalness: 0.94,
-    roughness: 0.22
+    color: '#c6d0dc',
+    emissive: new T.Color('#2a1614'),
+    emissiveIntensity: 0.35,
+    metalness: 0.92,
+    roughness: 0.18
   });
-  const hookPortMat = new T.MeshBasicMaterial({ color: '#8a1e18' });
 
   const hookSpecs = [
-    { ax: -HALF + 0.08, ay: -3.2, az: 3.6, nx: 1, ny: 0, nz: 0, lx: -0.30, ly: 1.50, lz: 0.06 },
-    { ax: HALF - 0.08, ay: -3.2, az: 3.6, nx: -1, ny: 0, nz: 0, lx: 0.30, ly: 1.50, lz: 0.06 },
-    { ax: -HALF + 0.08, ay: -1.6, az: 2.6, nx: 1, ny: 0, nz: 0, lx: -0.86, ly: 2.70, lz: 0.08 },
-    { ax: HALF - 0.08, ay: -1.6, az: 2.6, nx: -1, ny: 0, nz: 0, lx: 0.86, ly: 2.70, lz: 0.08 },
-    { ax: -HALF + 0.08, ay: 0.2, az: -3.6, nx: 1, ny: 0, nz: 0, lx: -0.78, ly: 3.50, lz: -0.05 },
-    { ax: HALF - 0.08, ay: 0.2, az: -3.6, nx: -1, ny: 0, nz: 0, lx: 0.78, ly: 3.50, lz: -0.05 },
-    { ax: -3.6, ay: 1.8, az: HALF - 0.08, nx: 0, ny: 0, nz: -1, lx: -0.64, ly: 4.35, lz: 0.00 },
-    { ax: 3.6, ay: 1.8, az: HALF - 0.08, nx: 0, ny: 0, nz: -1, lx: 0.64, ly: 4.35, lz: 0.00 },
-    { ax: 3.6, ay: 3.8, az: -HALF + 0.08, nx: 0, ny: 0, nz: 1, lx: 0.00, ly: 4.30, lz: 0.22 },
-    { ax: -3.6, ay: 4.4, az: -HALF + 0.08, nx: 0, ny: 0, nz: 1, lx: 0.00, ly: 5.20, lz: 0.05 }
+    { ax: -HALF + 0.08, ay: -3.2, az: 4.2, nx: 1, ny: 0, nz: 0, lx: -0.32, ly: 1.50, lz: 0.30 },
+    { ax: HALF - 0.08, ay: -3.2, az: 4.2, nx: -1, ny: 0, nz: 0, lx: 0.32, ly: 1.50, lz: 0.30 },
+    { ax: -HALF + 0.08, ay: -1.4, az: 3.4, nx: 1, ny: 0, nz: 0, lx: -0.62, ly: 4.10, lz: 0.95 },
+    { ax: HALF - 0.08, ay: -1.4, az: 3.4, nx: -1, ny: 0, nz: 0, lx: 0.62, ly: 4.10, lz: 0.95 },
+    { ax: -HALF + 0.08, ay: -0.2, az: 1.4, nx: 1, ny: 0, nz: 0, lx: -0.74, ly: 3.65, lz: 0.45 },
+    { ax: HALF - 0.08, ay: -0.2, az: 1.4, nx: -1, ny: 0, nz: 0, lx: 0.74, ly: 3.65, lz: 0.45 },
+    { ax: -3.8, ay: 1.6, az: HALF - 0.08, nx: 0, ny: 0, nz: -1, lx: -0.64, ly: 4.35, lz: 0.05 },
+    { ax: 3.8, ay: 1.6, az: HALF - 0.08, nx: 0, ny: 0, nz: -1, lx: 0.64, ly: 4.35, lz: 0.05 },
+    { ax: 1.8, ay: 3.2, az: HALF - 0.08, nx: 0, ny: 0, nz: -1, lx: 0.00, ly: 4.25, lz: 0.30 },
+    { ax: -1.8, ay: 3.6, az: HALF - 0.08, nx: 0, ny: 0, nz: -1, lx: 0.00, ly: 5.05, lz: 0.24 }
   ];
   const hookCount = hookSpecs.length;
   const hookLinkCountPerChain = 28;
@@ -618,10 +1121,13 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   const hookCurveGeo = new T.TorusGeometry(0.14, 0.032, 8, 14, Math.PI * 1.25);
   const hookTipGeo = new T.ConeGeometry(0.045, 0.22, 8);
   const hookBarbGeo = new T.ConeGeometry(0.028, 0.12, 6);
+  const hookTipLockGeo = new T.TorusGeometry(0.18, 0.022, 6, 16);
   const hookNormalScratch = new T.Vector3();
   const hookZAxis = new T.Vector3(0, 0, 1);
 
   const hookTips = [];
+  const hookPortMats = [];
+  const hookTipRingMats = [];
   for (let i = 0; i < hookCount; i++) {
     const spec = hookSpecs[i];
     const port = new T.Group();
@@ -637,13 +1143,16 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     drum.position.y = 0.05;
     port.add(drum);
 
-    const ring = new T.Mesh(hookRingGeo, hookPortMat);
+    const portMat = new T.MeshBasicMaterial({ color: '#8a1e18' });
+    hookPortMats.push(portMat);
+    const ring = new T.Mesh(hookRingGeo, portMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.09;
     port.add(ring);
     hookGroup.add(port);
 
     const tipGroup = new T.Group();
+    tipGroup.scale.setScalar(1.25);
     const shank = new T.Mesh(hookShankGeo, hookIronMat);
     shank.rotation.x = Math.PI / 2;
     shank.position.set(0, 0, -0.14);
@@ -659,6 +1168,12 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     point.position.set(0, -0.21, 0.14);
     tipGroup.add(point);
 
+    const tipRingMat = new T.MeshBasicMaterial({ color: '#c8341c' });
+    hookTipRingMats.push(tipRingMat);
+    const tipLockRing = new T.Mesh(hookTipLockGeo, tipRingMat);
+    tipLockRing.position.set(0, -0.04, 0.02);
+    tipGroup.add(tipLockRing);
+
     for (const side of [-1, 1]) {
       const barb = new T.Mesh(hookBarbGeo, hookSteelMat);
       barb.rotation.set(-Math.PI * 0.72, 0, side * 0.35);
@@ -670,7 +1185,7 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     hookTips.push(tipGroup);
   }
 
-  const hookLinkGeo = new T.TorusGeometry(0.09, 0.026, 6, 12);
+  const hookLinkGeo = new T.TorusGeometry(0.115, 0.036, 6, 12);
   const hookLinkInst = new T.InstancedMesh(hookLinkGeo, hookIronMat, hookTotalLinks);
   hookGroup.add(hookLinkInst);
 
@@ -691,6 +1206,59 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   hookSparkPoints.visible = false;
   hookSparkPoints.frustumCulled = false;
   hookGroup.add(hookSparkPoints);
+
+  const HOOK_BLOOD_COUNT = 150;
+  const hookBloodPos = new Float32Array(HOOK_BLOOD_COUNT * 3);
+  const hookBloodGeo = new T.BufferGeometry();
+  const hookBloodAttr = new T.BufferAttribute(hookBloodPos, 3);
+  hookBloodGeo.setAttribute('position', hookBloodAttr);
+  const hookBloodMat = new T.PointsMaterial({
+    color: '#b40c14',
+    map: dropletSpriteMap || puffMap || null,
+    size: 0.44,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const hookBloodPoints = new T.Points(hookBloodGeo, hookBloodMat);
+  hookBloodPoints.visible = false;
+  hookBloodPoints.frustumCulled = false;
+  hookGroup.add(hookBloodPoints);
+
+  const hookBloodPool = createBloodPool(T, {
+    bloodMap: bloodSplatterMap,
+    outerRadius: 3.4,
+    hatchRadius: 2.20,
+    color: '#780910'
+  });
+  hookGroup.add(hookBloodPool.group);
+
+  const hookWallBlood = createWallBloodSplatters(T, {
+    bloodMap: bloodSplatterMap,
+    count: 16,
+    seed: 0x110b,
+    walls: ['+x', '-x', '+z', '-z']
+  });
+  hookGroup.add(hookWallBlood.group);
+
+  const hookBloodSeeds = [];
+  let hbSeed = 0x39c18a47;
+  const hbRand = () => {
+    hbSeed = (Math.imul(hbSeed, 1664525) + 1013904223) >>> 0;
+    return hbSeed / 0xffffffff;
+  };
+  for (let i = 0; i < HOOK_BLOOD_COUNT; i++) {
+    const ang = hbRand() * Math.PI * 2;
+    const spd = 2.0 + hbRand() * 5.2;
+    hookBloodSeeds.push({
+      hook: i % hookCount,
+      vx: Math.cos(ang) * spd,
+      vy: 1.4 + hbRand() * 4.8,
+      vz: Math.sin(ang) * spd,
+      phase: hbRand()
+    });
+  }
+
   root.add(hookGroup);
 
   const hookExtArr = new Float64Array(hookCount);
@@ -791,9 +1359,14 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     laserScarHeat = 0;
     scarMat.opacity = 0;
     emitterMat.emissiveIntensity = 0.25;
+    laserBloodPool.reset();
+    laserWallBlood.reset();
+    laserBloodPoints.visible = false;
+    laserBloodMat.opacity = 0;
     cryoGroup.visible = false;
     cryoFogPoints.visible = false;
     frostFloor.visible = false;
+    hatchFrost.visible = false;
     cryoCrystalInst.visible = false;
     frostFloorMat.opacity = 0;
     cryoFrostLevel = 0;
@@ -810,6 +1383,12 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     sonicGroup.visible = false;
     sonicShattered = false;
     sonicShardInst.visible = false;
+    sonicGibletInst.visible = false;
+    sonicBoneInst.visible = false;
+    sonicBloodPoints.visible = false;
+    sonicBloodMat.opacity = 0;
+    sonicBloodPool.reset();
+    sonicWallBlood.reset();
     sonicPanelMat.opacity = 0;
     sonicWaveMat.opacity = 0;
     for (const s of sonicShells) s.visible = false;
@@ -819,15 +1398,21 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     pressGroup.visible = false;
     pressSparkPoints.visible = false;
     pressClosure = 0;
+    resetPressGore();
     hookGroup.visible = false;
     hookSparkPoints.visible = false;
-    hookPortMat.color.set('#5a1412');
+    hookBloodPoints.visible = false;
+    hookBloodMat.opacity = 0;
+    hookBloodPool.reset();
+    hookWallBlood.reset();
     hookMeanExtension = 0;
     hookTension = 0;
     hookTargetX = 0;
     hookTargetZ = 0;
     hookTargetYaw = 0;
     for (let i = 0; i < hookCount; i++) {
+      hookPortMats[i].color.set('#5a1412');
+      hookTipRingMats[i].color.set('#c8341c');
       hookExtArr[i] = 0.02;
       hookSagArr[i] = 0;
       hookVibArr[i] = 0;
@@ -836,12 +1421,16 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   }
 
   function setTargetPose(activeType, x, z, yaw) {
+    if (activeType === 'chain-hooks') {
+      hookTargetX = 0;
+      hookTargetZ = 0;
+      hookTargetYaw = 0;
+      writeHookChains(0);
+      return;
+    }
     hookTargetX = x;
     hookTargetZ = z;
     hookTargetYaw = yaw;
-    if (activeType === 'chain-hooks') {
-      writeHookChains(0);
-    }
   }
 
   function trigger(activeType) {
@@ -851,6 +1440,10 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
       vLaserSheet.visible = false;
       hLaserSheet.position.set(0, HALF - 0.5, 0);
       vLaserSheet.position.set(0, 0, -HALF + 0.5);
+      laserBloodPool.reset();
+      laserWallBlood.reset();
+      laserBloodPoints.visible = false;
+      laserBloodMat.opacity = 0;
       trapLight.color.set('#ff3224');
       return true;
     }
@@ -858,6 +1451,7 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
       cryoGroup.visible = true;
       cryoFogPoints.visible = true;
       frostFloor.visible = true;
+      hatchFrost.visible = true;
       cryoCrystalInst.visible = true;
       cryoFrostLevel = 0;
       writeCryoCrystals(0);
@@ -884,6 +1478,12 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
       sonicGroup.visible = true;
       sonicShattered = false;
       sonicShardInst.visible = false;
+      sonicGibletInst.visible = false;
+      sonicBoneInst.visible = false;
+      sonicBloodPoints.visible = false;
+      sonicBloodMat.opacity = 0;
+      sonicBloodPool.reset();
+      sonicWallBlood.reset();
       for (const s of sonicShells) s.visible = true;
       trapLight.color.set('#ffe4a8');
       return true;
@@ -892,15 +1492,17 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
       pressGroup.visible = true;
       pressSparkPoints.visible = false;
       pressClosure = 0;
+      resetPressGore();
       trapLight.color.set('#ff6a28');
       return true;
     }
     if (activeType === 'chain-hooks') {
       hookGroup.visible = true;
       hookSparkPoints.visible = false;
-      hookPortMat.color.set('#a82218');
       hookTension = 0;
       for (let i = 0; i < hookCount; i++) {
+        hookPortMats[i].color.set('#a82218');
+        hookTipRingMats[i].color.set('#d85028');
         hookExtArr[i] = 0.03;
         hookSagArr[i] = 0.45;
         hookVibArr[i] = 0;
@@ -915,41 +1517,93 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
   function update(activeType, elapsed, telEnd, impEnd) {
     if (activeType === 'laser-grid') {
       const impElapsed = elapsed - telEnd;
+      const p1End = TRAP_CUTSCENE_TIMING.LASER_PASS1_END;
+      const p2Start = TRAP_CUTSCENE_TIMING.LASER_PASS2_START;
+      const p2End = TRAP_CUTSCENE_TIMING.LASER_PASS2_END;
+      const collapseAt = TRAP_CUTSCENE_TIMING.LASER_COLLAPSE_AT;
       if (elapsed < telEnd) {
         const tel = smooth01(elapsed / telEnd);
         emitterMat.emissiveIntensity = 0.6 + tel * 2.2;
         hLaserSheet.visible = true;
-        hLaserSheet.position.set(0, lerp(HALF - 0.5, 2.2, tel), 0);
+        hLaserSheet.position.set(0, HALF - 0.5, 0);
         vLaserSheet.visible = false;
-        beamCoreMat.opacity = 0.26 * tel;
-        beamHaloMat.opacity = 0.18 * tel;
+        beamCoreMat.opacity = 0.55 * tel;
+        beamHaloMat.opacity = 0.34 * tel;
         laserScarHeat = 0;
         scarMat.opacity = 0;
         trapLight.color.set('#ff3224');
         trapLight.intensity = 8 + 26 * tel;
-      } else if (impElapsed < 1.75) {
-        const p1 = clamp01(impElapsed / 0.95);
-        hLaserSheet.visible = p1 < 1;
-        hLaserSheet.position.set(0, lerp(HALF - 0.5, -HALF + 0.35, smooth01(p1)), 0);
-        const p2 = clamp01((impElapsed - 0.65) / 1.0);
-        vLaserSheet.visible = impElapsed >= 0.65 && p2 < 1;
-        vLaserSheet.position.set(0, 0, lerp(-HALF + 0.5, HALF - 0.5, smooth01(p2)));
+      } else if (impElapsed < p1End) {
+        // Pass 1: smooth ceiling-to-floor horizontal plasma sheet
+        const p1 = clamp01(impElapsed / p1End);
+        const yEase = lerp(p1, smooth01(p1), 0.35);
+        hLaserSheet.visible = true;
+        vLaserSheet.visible = false;
+        hLaserSheet.position.set(0, lerp(HALF - 0.5, -HALF + 0.35, yEase), 0);
         beamCoreMat.opacity = 0.96;
         beamHaloMat.opacity = 0.58;
-        laserScarHeat = Math.min(1, impElapsed / 1.1);
+        laserScarHeat = p1 * 0.55;
+        scarMat.opacity = laserScarHeat * 0.85;
+        emitterMat.emissiveIntensity = 2.6;
+        trapLight.color.set('#ff4e36');
+        trapLight.intensity = 120 + 28 * Math.sin(elapsed * 42);
+      } else if (impElapsed < p2Start) {
+        // Brief relay pause between horizontal and vertical slicing passes
+        hLaserSheet.visible = false;
+        vLaserSheet.visible = false;
+        laserScarHeat = 0.55;
+        scarMat.opacity = laserScarHeat * 0.85;
+        emitterMat.emissiveIntensity = 2.0;
+        trapLight.color.set('#ff3824');
+        trapLight.intensity = 42;
+      } else if (impElapsed < p2End) {
+        // Pass 2: smooth front-to-back vertical plasma sheet
+        const p2 = clamp01((impElapsed - p2Start) / (p2End - p2Start));
+        const zEase = lerp(p2, smooth01(p2), 0.35);
+        hLaserSheet.visible = false;
+        vLaserSheet.visible = true;
+        vLaserSheet.position.set(0, 0, lerp(-HALF + 0.5, HALF - 0.5, zEase));
+        beamCoreMat.opacity = 0.96;
+        beamHaloMat.opacity = 0.58;
+        laserScarHeat = lerp(0.55, 1.0, p2);
         scarMat.opacity = laserScarHeat * 0.85;
         emitterMat.emissiveIntensity = 2.6;
         trapLight.color.set('#ff5038');
-        trapLight.intensity = 115 + 35 * Math.sin(elapsed * 42);
+        trapLight.intensity = 120 + 28 * Math.sin(elapsed * 44);
       } else {
+        // Both sheets shut off; eerie pause followed by gory slab collapse and cooling wall scars
         hLaserSheet.visible = false;
         vLaserSheet.visible = false;
-        const cool = clamp01((impElapsed - 1.75) / 4.2);
+        const cool = clamp01((impElapsed - (p2End + 0.10)) / 3.4);
         laserScarHeat = 1 - smooth01(cool);
-        scarMat.opacity = laserScarHeat * 0.80;
+        scarMat.opacity = laserScarHeat * 0.82;
         emitterMat.emissiveIntensity = lerp(1.6, 0.25, cool);
         trapLight.color.set('#ff4422');
-        trapLight.intensity = lerp(34, 5, cool);
+        trapLight.intensity = lerp(38, 6, cool);
+
+        if (impElapsed >= collapseAt) {
+          const goreElapsed = impElapsed - collapseAt;
+          const poolT = smooth01(goreElapsed / 1.45);
+          laserBloodPool.setProgress(poolT * 0.95, lerp(0.22, 1.0, poolT), 0, 0);
+          laserWallBlood.setOpacity(lerp(0, 0.78, smooth01(goreElapsed / 0.85)));
+          const sprayFade = clamp01(goreElapsed / 1.8);
+          laserBloodPoints.visible = sprayFade < 0.98;
+          laserBloodMat.opacity = 0.90 * (1 - sprayFade);
+          if (laserBloodPoints.visible) {
+            for (let i = 0; i < laserBloodCount; i++) {
+              const b = laserBloodSeeds[i];
+              const cyc = clamp01(b.phase * 0.35 + goreElapsed * b.speed * 0.9);
+              const px = lerp(b.startX, b.endX, cyc);
+              const pz = lerp(b.startZ, b.endZ, cyc);
+              const floorY = chamberFloorY(px, pz, 0.025);
+              const py = Math.max(floorY, lerp(b.startY, floorY, cyc * cyc));
+              laserBloodPos[i * 3] = px;
+              laserBloodPos[i * 3 + 1] = py;
+              laserBloodPos[i * 3 + 2] = pz;
+            }
+            laserBloodAttr.needsUpdate = true;
+          }
+        }
       }
       return true;
     }
@@ -1129,10 +1783,14 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
 
     if (activeType === 'sonic-shatter') {
       const impElapsed = elapsed - telEnd;
+      const explodeAt = TRAP_CUTSCENE_TIMING.SONIC_EXPLODE_AT;
       if (elapsed < telEnd) {
         const tel = smooth01(elapsed / telEnd);
         sonicShattered = false;
         sonicShardInst.visible = false;
+        sonicGibletInst.visible = false;
+        sonicBoneInst.visible = false;
+        sonicBloodPoints.visible = false;
         const vib = Math.sin(elapsed * (18 + 28 * tel)) * (0.04 + 0.14 * tel);
         for (const p of sonicPanels) {
           const d = HALF - 0.06 - vib;
@@ -1147,9 +1805,12 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
         sonicWaveMat.opacity = 0.12 + tel * 0.42;
         trapLight.color.set('#ffe4a8');
         trapLight.intensity = 12 + 34 * tel * (0.5 + 0.5 * Math.sin(elapsed * (18 + 30 * tel)));
-      } else if (impElapsed < 0.55) {
+      } else if (impElapsed < explodeAt) {
         sonicShattered = false;
         sonicShardInst.visible = false;
+        sonicGibletInst.visible = false;
+        sonicBoneInst.visible = false;
+        sonicBloodPoints.visible = false;
         const vib = Math.sin(elapsed * 56) * 0.22;
         for (const p of sonicPanels) {
           const d = HALF - 0.06 - vib;
@@ -1166,7 +1827,7 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
         trapLight.intensity = 130 + 35 * Math.sin(elapsed * 58);
       } else {
         sonicShattered = true;
-        const sTime = impElapsed - 0.55;
+        const sTime = impElapsed - explodeAt;
         const fade = clamp01(sTime / 1.4);
         for (const p of sonicPanels) {
           p.mesh.position.set(p.nx * (HALF - 0.06), p.ny * (HALF - 0.06), p.nz * (HALF - 0.06));
@@ -1180,18 +1841,23 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
         }
         sonicShardInst.visible = true;
         writeSonicShards(sTime);
-        trapLight.color.set('#c4d4e8');
-        trapLight.intensity = lerp(85, 5, clamp01(sTime / 2.6));
+        sonicGibletInst.visible = true;
+        sonicBoneInst.visible = true;
+        writeSonicGore(sTime);
+        trapLight.color.set(sTime < 0.28 ? '#ff5c4a' : '#c4d4e8');
+        trapLight.intensity = lerp(110, 6, clamp01(sTime / 2.6));
       }
       return true;
     }
 
     if (activeType === 'wall-press') {
       const retStart = TRAP_CUTSCENE_TIMING.PRESS_RETRACT_START;
+      const crushAt = telEnd + 1.62;
       if (elapsed < telEnd) {
         const tel = smooth01(elapsed / telEnd);
         pressClosure = clamp01(tel * 0.08 + Math.sin(elapsed * 34) * 0.008 * tel);
         pressSparkPoints.visible = false;
+        resetPressGore();
         trapLight.color.set('#ff6a28');
         trapLight.intensity = 10 + 24 * tel * (0.5 + 0.5 * Math.sin(elapsed * 22));
       } else if (elapsed < retStart) {
@@ -1201,16 +1867,24 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
         const wallX = lerp(pressRestX, 0.52, pressClosure);
         if (slamT < 0.96) updatePressSparks(elapsed, wallX, 1.0);
         else pressSparkPoints.visible = false;
-        trapLight.color.set('#ff6a28');
-        trapLight.intensity = slamT < 0.95 ? (48 + 30 * slamT) : (32 + 125 * Math.max(0, 1 - (impElapsed - 1.72) * 2.0));
+        if (elapsed >= crushAt) {
+          writePressGore(elapsed - crushAt, wallX, 0);
+          trapLight.color.set('#ff3842');
+          trapLight.intensity = 42 + 125 * Math.max(0, 1 - (elapsed - crushAt) * 1.9);
+        } else {
+          resetPressGore();
+          trapLight.color.set('#ff6a28');
+          trapLight.intensity = 48 + 30 * slamT;
+        }
       } else {
         const retT = smooth01((elapsed - retStart) / 3.6);
         pressClosure = lerp(1.0, 0.0, retT);
         const wallX = lerp(pressRestX, 0.52, pressClosure);
         if (retT < 0.92) updatePressSparks(elapsed, wallX, 0.45 * (1 - retT));
         else pressSparkPoints.visible = false;
-        trapLight.color.set('#ff7a3c');
-        trapLight.intensity = lerp(30, 5, retT);
+        writePressGore(elapsed - crushAt, wallX, retT);
+        trapLight.color.set(retT < 0.2 ? '#ff3842' : '#ff7a3c');
+        trapLight.intensity = lerp(34, 6, retT);
       }
       return true;
     }
@@ -1224,24 +1898,31 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
       if (elapsed < volleyStart) {
         const wake = smooth01(elapsed / volleyStart);
         const pulse = 0.55 + 0.45 * Math.sin(elapsed * 18);
-        hookPortMat.color.setRGB(0.45 + 1.4 * wake * pulse, 0.08 + 0.18 * wake * pulse, 0.06);
         hookTension = 0;
         for (let i = 0; i < hookCount; i++) {
+          hookPortMats[i].color.setRGB(0.45 + 1.4 * wake * pulse, 0.08 + 0.18 * wake * pulse, 0.06);
+          hookTipRingMats[i].color.setRGB(1.4 * wake, 0.40 * wake, 0.12);
           hookExtArr[i] = lerp(0.03, 0.14, wake) + Math.sin(elapsed * 8 + i) * 0.01 * wake;
           hookSagArr[i] = lerp(0.45, 0.85, wake);
           hookVibArr[i] = 0.015 * wake;
         }
         writeHookChains(elapsed);
         hookSparkPoints.visible = false;
-        trapLight.color.set('#d83226');
-        trapLight.intensity = 10 + 28 * wake * pulse;
+        hookBloodPoints.visible = false;
+        hookBloodMat.opacity = 0;
+        hookBloodPool.reset();
+        hookWallBlood.reset();
+        trapLight.color.set('#ff925c');
+        trapLight.position.set(0, -HALF + 3.6, 1.4);
+        trapLight.intensity = 14 + 28 * wake * pulse;
       } else if (elapsed < cutAt) {
         const volleyElapsed = elapsed - volleyStart;
-        hookPortMat.color.setRGB(1.8, 0.34, 0.12);
         let landedCount = 0;
         for (let i = 0; i < hookCount; i++) {
           const launchStart = i * 0.33;
           if (volleyElapsed < launchStart) {
+            hookPortMats[i].color.setRGB(1.4, 0.34, 0.12);
+            hookTipRingMats[i].color.setRGB(1.2, 0.30, 0.10);
             hookExtArr[i] = 0.14;
             hookSagArr[i] = 0.85;
             hookVibArr[i] = 0.01;
@@ -1252,46 +1933,122 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
             hookExtArr[i] = lerp(0.14, 1.0, s);
             hookSagArr[i] = lerp(0.85, 0.08, s);
             hookVibArr[i] = localT < 1 ? 0.03 * s : 0.035;
+            if (localT < 1) {
+              hookPortMats[i].color.setRGB(2.6, 1.35, 0.38);
+              hookTipRingMats[i].color.setRGB(2.6, 1.35, 0.38);
+            } else {
+              hookPortMats[i].color.setRGB(2.0, 0.28, 0.14);
+              hookTipRingMats[i].color.setRGB(2.2, 0.26, 0.14);
+            }
           }
         }
         hookTension = (landedCount / hookCount) * 0.65;
         writeHookChains(elapsed);
         updateHookSparks(elapsed, 0.35 + 0.35 * (landedCount / hookCount));
-        trapLight.color.set('#ff5a44');
-        trapLight.intensity = 65 + 40 * Math.sin(elapsed * 28);
+
+        const anyHookLanded = volleyElapsed >= 0.26;
+        hookBloodPoints.visible = anyHookLanded;
+        hookBloodMat.opacity = anyHookLanded ? 0.84 : 0;
+        hookBloodPool.reset();
+        hookWallBlood.reset();
+        if (anyHookLanded) {
+          for (let i = 0; i < HOOK_BLOOD_COUNT; i++) {
+            const s = hookBloodSeeds[i];
+            const landAt = volleyStart + s.hook * 0.33 + 0.26;
+            if (elapsed < landAt) {
+              hookBloodPos[i * 3] = 0;
+              hookBloodPos[i * 3 + 1] = -HALF - 4;
+              hookBloodPos[i * 3 + 2] = 0;
+            } else {
+              const dtH = Math.min(1.2, elapsed - landAt);
+              const spec = hookSpecs[s.hook];
+              const hx = hookTargetX + spec.lx + s.vx * dtH * 0.40;
+              const hz = hookTargetZ + spec.lz + s.vz * dtH * 0.40;
+              hookBloodPos[i * 3] = hx;
+              hookBloodPos[i * 3 + 1] = Math.max(chamberFloorY(hx, hz, 0.03), -HALF + 0.02 + spec.ly + s.vy * dtH * 0.25 - 5.2 * dtH * dtH);
+              hookBloodPos[i * 3 + 2] = hz;
+            }
+          }
+          hookBloodAttr.needsUpdate = true;
+        }
+
+        trapLight.color.set('#ff784c');
+        trapLight.position.set(0, -HALF + 3.4, 1.4);
+        trapLight.intensity = 38 + 24 * (landedCount / hookCount) + 12 * Math.sin(elapsed * 26);
       } else if (elapsed < tearAt) {
         const ratchetT = smooth01((elapsed - cutAt) / (tearAt - cutAt));
-        hookPortMat.color.setRGB(2.0, 0.45, 0.14);
         hookTension = lerp(0.65, 1.0, ratchetT);
         for (let i = 0; i < hookCount; i++) {
+          hookPortMats[i].color.setRGB(2.2, 0.45, 0.14);
+          hookTipRingMats[i].color.setRGB(2.4, 0.35, 0.14);
           hookExtArr[i] = lerp(1.0, 0.94, ratchetT) - Math.sin(elapsed * 30 + i * 1.3) * 0.010;
           hookSagArr[i] = lerp(0.08, 0.0, ratchetT);
           hookVibArr[i] = 0.045 + 0.045 * ratchetT;
         }
         writeHookChains(elapsed);
         updateHookSparks(elapsed, 0.90 + 0.10 * Math.sin(elapsed * 26));
+
+        hookBloodPoints.visible = true;
+        hookBloodMat.opacity = 0.85;
+        hookBloodPool.setProgress(lerp(0, 0.28, ratchetT), lerp(0.2, 0.45, ratchetT), hookTargetX, hookTargetZ);
+        hookWallBlood.setOpacity(lerp(0, 0.16, ratchetT));
+        for (let i = 0; i < HOOK_BLOOD_COUNT; i++) {
+          const s = hookBloodSeeds[i];
+          const spec = hookSpecs[s.hook];
+          const drip = ((elapsed * 1.3 + s.phase) % 1.0);
+          const srcY = -HALF + 0.02 + spec.ly;
+          const dx = hookTargetX + spec.lx + s.vx * drip * 0.18;
+          const dz = hookTargetZ + spec.lz + s.vz * drip * 0.18;
+          hookBloodPos[i * 3] = dx;
+          hookBloodPos[i * 3 + 1] = lerp(srcY, chamberFloorY(dx, dz, 0.03), drip);
+          hookBloodPos[i * 3 + 2] = dz;
+        }
+        hookBloodAttr.needsUpdate = true;
+
         trapLight.color.set('#ff6a3c');
+        trapLight.position.set(0, -HALF + 3.4, 0.4);
         trapLight.intensity = 90 + 42 * ratchetT;
       } else if (elapsed < retStart) {
         const tearElapsed = elapsed - tearAt;
+        const tearCool = clamp01(tearElapsed / 1.4);
         const yankT = smooth01(tearElapsed / 0.26);
-        hookPortMat.color.setRGB(lerp(2.0, 0.95, clamp01(tearElapsed / 1.4)), 0.18, 0.08);
         hookTension = lerp(1.0, 0.25, clamp01(tearElapsed / 1.0));
         for (let i = 0; i < hookCount; i++) {
+          hookPortMats[i].color.setRGB(lerp(2.2, 0.95, tearCool), lerp(0.45, 0.18, tearCool), 0.08);
+          hookTipRingMats[i].color.setRGB(lerp(2.4, 0.85, tearCool), lerp(0.35, 0.14, tearCool), 0.08);
           hookExtArr[i] = lerp(0.94, 0.44, yankT);
           hookSagArr[i] = lerp(0.0, 0.65, yankT);
           hookVibArr[i] = tearElapsed < 0.48 ? 0.08 * (1 - tearElapsed / 0.48) : 0.012;
         }
         writeHookChains(elapsed);
         updateHookSparks(elapsed, tearElapsed < 0.55 ? (1 - tearElapsed / 0.55) : 0);
+
+        const poolT = smooth01(tearElapsed / 1.2);
+        hookBloodPool.setProgress(lerp(0.28, 0.78, poolT), lerp(0.45, 0.92, poolT), hookTargetX, hookTargetZ);
+        hookWallBlood.setOpacity(lerp(0.16, 0.76, smooth01(tearElapsed / 0.45)));
+        hookBloodPoints.visible = true;
+        hookBloodMat.opacity = tearElapsed < 1.2 ? 0.92 : lerp(0.92, 0.35, clamp01((tearElapsed - 1.2) / 0.6));
+        for (let i = 0; i < HOOK_BLOOD_COUNT; i++) {
+          const s = hookBloodSeeds[i];
+          const airT = tearElapsed;
+          const bx = hookTargetX + s.vx * airT * 1.15;
+          const bz = hookTargetZ + s.vz * airT * 1.15;
+          hookBloodPos[i * 3] = bx;
+          hookBloodPos[i * 3 + 1] = Math.max(chamberFloorY(bx, bz, 0.03), -HALF + 3.4 + s.vy * airT - 9.5 * airT * airT);
+          hookBloodPos[i * 3 + 2] = bz;
+        }
+        hookBloodAttr.needsUpdate = true;
+
         trapLight.color.set('#ff3428');
+        trapLight.position.set(0, -HALF + 2.4, 0.4);
         trapLight.intensity = tearElapsed < 0.40 ? 145 : lerp(68, 26, clamp01((tearElapsed - 0.40) / 1.1));
       } else {
         const retElapsed = elapsed - retStart;
         const retT = smooth01(retElapsed / retDur);
-        hookPortMat.color.setRGB(lerp(0.95, 0.22, retT), lerp(0.18, 0.06, retT), lerp(0.08, 0.06, retT));
         hookTension = lerp(0.25, 0.0, clamp01(retT * 2.5));
         for (let i = 0; i < hookCount; i++) {
+          hookPortMats[i].color.setRGB(lerp(0.95, 0.22, retT), lerp(0.18, 0.06, retT), lerp(0.08, 0.06, retT));
+          hookTipRingMats[i].color.setRGB(lerp(0.85, 0.22, retT), lerp(0.14, 0.06, retT), lerp(0.08, 0.06, retT));
           const stagger = clamp01((retElapsed - i * 0.05) / retDur);
           const shudder = (stagger > 0 && stagger < 1) ? Math.sin(elapsed * 20 + i) * 0.008 : 0;
           hookExtArr[i] = Math.max(0.02, lerp(0.44, 0.02, smooth01(stagger)) + shudder);
@@ -1300,7 +2057,12 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
         }
         writeHookChains(elapsed);
         hookSparkPoints.visible = false;
+        hookBloodPoints.visible = false;
+        const aftT = clamp01(retElapsed / 1.0);
+        hookBloodPool.setProgress(lerp(0.78, 0.82, aftT), lerp(0.92, 1.0, aftT), hookTargetX, hookTargetZ);
+        hookWallBlood.setOpacity(0.76);
         trapLight.color.set('#a82820');
+        trapLight.position.set(0, -HALF + 1.8, 0.4);
         trapLight.intensity = lerp(26, 5, retT);
       }
       return true;
@@ -1315,7 +2077,9 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     trigger,
     update,
     isLaserVisible: () => laserGroup.visible,
+    isLaserSheetActive: () => hLaserSheet.visible || vLaserSheet.visible,
     getLaserScarHeat: () => laserScarHeat,
+    getLaserBloodOpacity: () => laserBloodPool.mat.opacity,
     isCryoVisible: () => cryoGroup.visible,
     getCryoFrostLevel: () => cryoFrostLevel,
     isGravVisible: () => gravGroup.visible,
@@ -1324,11 +2088,16 @@ export function createExpandedTraps(T, { root, trapLight, maps }) {
     isTeslaArcActive: () => teslaArcActive,
     isSonicVisible: () => sonicGroup.visible,
     isSonicShattered: () => sonicShattered,
+    sonicGibletCount,
+    getSonicBloodOpacity: () => sonicBloodPool.mat.opacity,
     isPressVisible: () => pressGroup.visible,
     getPressClosure: () => pressClosure,
+    pressPulpCount,
+    getPressJamOpacity: () => pressJamPool.mat.opacity,
     hookCount,
     isHooksVisible: () => hookGroup.visible,
     getHookExtension: () => hookMeanExtension,
-    getHookTension: () => hookTension
+    getHookTension: () => hookTension,
+    getHookBloodOpacity: () => hookBloodPool.mat.opacity
   };
 }

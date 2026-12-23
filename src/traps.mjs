@@ -3,11 +3,16 @@ import { createExpandedTraps } from './traps/rig-expanded.mjs';
 import { createAcousticTraps } from './traps/rig-acoustic.mjs';
 import { createCinemaTraps } from './traps/rig-cinema.mjs';
 import {
-  TRAP_CUTSCENE_TIMING, createThrownBoot, makeDropletSpriteMap, makeFlameSpriteMap, makeRadialPuffMap, makeSmokeSpriteMap
+  FERRO_STAGE_Z, LOOM_STAGE_Z, TRAP_CUTSCENE_TIMING, VORTEX_IMPALE_TIMES, computeFerroHoverY,
+  createThrownBoot, makeBloodSplatterMap, makeDropletSpriteMap, makeFlameSpriteMap, makeRadialPuffMap,
+  makeSmokeSpriteMap
 } from './traps/shared.mjs';
 import { createFallenFigure } from './traps/fallen-figure.mjs';
 
-export { TRAP_CUTSCENE_TIMING, createFallenFigure, createThrownBoot };
+export {
+  FERRO_STAGE_Z, LOOM_STAGE_Z, TRAP_CUTSCENE_TIMING, VORTEX_IMPALE_TIMES, computeFerroHoverY,
+  createFallenFigure, createThrownBoot
+};
 
 export function createTrapRig(T) {
   const root = new T.Group();
@@ -21,7 +26,8 @@ export function createTrapRig(T) {
     puffMap: makeRadialPuffMap(T),
     flameSpriteMap: makeFlameSpriteMap(T),
     smokeSpriteMap: makeSmokeSpriteMap(T),
-    dropletSpriteMap: makeDropletSpriteMap(T)
+    dropletSpriteMap: makeDropletSpriteMap(T),
+    bloodSplatterMap: makeBloodSplatterMap(T)
   };
 
   const classic = createClassicTraps(T, { root, trapLight, maps });
@@ -92,13 +98,27 @@ export function createTrapRig(T) {
     showAftermath,
     update,
     spikeCount: classic.spikeCount,
+    isSpikeVisible: classic.isSpikeVisible,
     getSpikeMeanExtension: classic.getSpikeMeanExtension,
     ferroSpikeCount: classic.ferroSpikeCount,
     getFerroMeanExtension: classic.getFerroMeanExtension,
     isFerroVisible: classic.isFerroVisible,
     getFerroOrbScale: classic.getFerroOrbScale,
+    getFerroOrbY: classic.getFerroOrbY,
+    getFerroBloodOpacity: classic.getFerroBloodOpacity,
+    napalmGlobCount: classic.napalmGlobCount,
+    napalmSprayCount: classic.napalmSprayCount,
+    isFlameVisible: classic.isFlameVisible,
+    getFlameBarrelExtension: classic.getFlameBarrelExtension,
+    isFlameSpraying: classic.isFlameSpraying,
+    acidFluidSlugCount: classic.acidFluidSlugCount,
+    isAcidVisible: classic.isAcidVisible,
+    getAcidBarrelExtension: classic.getAcidBarrelExtension,
+    isAcidSpraying: classic.isAcidSpraying,
     isLaserVisible: expanded.isLaserVisible,
+    isLaserSheetActive: expanded.isLaserSheetActive,
     getLaserScarHeat: expanded.getLaserScarHeat,
+    getLaserBloodOpacity: expanded.getLaserBloodOpacity,
     isCryoVisible: expanded.isCryoVisible,
     getCryoFrostLevel: expanded.getCryoFrostLevel,
     isGravVisible: expanded.isGravVisible,
@@ -107,28 +127,46 @@ export function createTrapRig(T) {
     isTeslaArcActive: expanded.isTeslaArcActive,
     isSonicVisible: expanded.isSonicVisible,
     isSonicShattered: expanded.isSonicShattered,
+    sonicGibletCount: expanded.sonicGibletCount,
+    getSonicBloodOpacity: expanded.getSonicBloodOpacity,
     isPressVisible: expanded.isPressVisible,
     getPressClosure: expanded.getPressClosure,
+    pressPulpCount: expanded.pressPulpCount,
+    getPressJamOpacity: expanded.getPressJamOpacity,
     hookCount: expanded.hookCount,
     isHooksVisible: expanded.isHooksVisible,
     getHookExtension: expanded.getHookExtension,
     getHookTension: expanded.getHookTension,
+    getHookBloodOpacity: expanded.getHookBloodOpacity,
+    pendulumRopeCount: acoustic.pendulumRopeCount,
     isPendulumVisible: acoustic.isPendulumVisible,
     getPendulumSwingAngle: acoustic.getPendulumSwingAngle,
+    getPendulumRopeExtension: acoustic.getPendulumRopeExtension,
+    getPendulumDrop: acoustic.getPendulumDrop,
+    getPendulumBloodOpacity: acoustic.getPendulumBloodOpacity,
     vortexShardCount: acoustic.vortexShardCount,
     isVortexVisible: acoustic.isVortexVisible,
     getVortexIntensity: acoustic.getVortexIntensity,
+    getVortexBloodOpacity: acoustic.getVortexBloodOpacity,
     loomWireCount: acoustic.loomWireCount,
     isLoomVisible: acoustic.isLoomVisible,
     getLoomTension: acoustic.getLoomTension,
+    getLoomSwingAngle: acoustic.getLoomSwingAngle,
+    getLoomFoldProgress: acoustic.getLoomFoldProgress,
+    getLoomCarriageZ: acoustic.getLoomCarriageZ,
+    getLoomBloodOpacity: acoustic.getLoomBloodOpacity,
     isSteamVisible: acoustic.isSteamVisible,
     getSteamPressure: acoustic.getSteamPressure,
+    getSteamBellDrop: acoustic.getSteamBellDrop,
     kilnCoilCount: acoustic.kilnCoilCount,
     isKilnVisible: acoustic.isKilnVisible,
     getKilnHeat: acoustic.getKilnHeat,
+    getKilnCoilDrop: acoustic.getKilnCoilDrop,
     mawPlateCount: acoustic.mawPlateCount,
     isMawVisible: acoustic.isMawVisible,
     getMawAperture: acoustic.getMawAperture,
+    getMawDropDepth: acoustic.getMawDropDepth,
+    getMawBloodOpacity: acoustic.getMawBloodOpacity,
     isFloodVisible: cinema.isFloodVisible,
     getFloodLevel: cinema.getFloodLevel,
     isSphereVisible: cinema.isSphereVisible,

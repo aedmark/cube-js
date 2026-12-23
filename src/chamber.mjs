@@ -1549,6 +1549,9 @@ export function createChamber(T, envMap = null) {
       fallenFigure.userData.resetPose?.();
       fallenFigure.visible = true;
     },
+    setFallenHeadVisible(visible) {
+      fallenFigure.userData.setHeadVisible?.(visible);
+    },
     updateFallenPose(phase, elapsed, trapType, dtSec = null) {
       fallenFigure.userData.setPose?.(
         phase,
@@ -1574,6 +1577,7 @@ export function createChamber(T, envMap = null) {
       return out;
     },
     hideFallen() {
+      fallenFigure.userData.setHeadVisible?.(true);
       fallenFigure.visible = false;
     },
     setGhostPose(pose) {

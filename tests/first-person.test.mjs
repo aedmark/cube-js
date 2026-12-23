@@ -733,7 +733,7 @@ test('P13-01 createBootInventory manages 2-boot throws, floor placement, pickup,
 });
 
 test('P13-02 doesTrapDestroyBoot and resolveFootstepBarefoot handle boot loss and barefoot cadence', () => {
-  for (const lethal of ['flamethrower', 'acid-spray', 'laser-grid', 'razor-wire']) {
+  for (const lethal of ['flamethrower', 'acid-spray', 'laser-grid', 'ferrofluid-orb']) {
     assert.equal(doesTrapDestroyBoot(lethal), true);
   }
   for (const intact of ['spike-array', 'gravity-well', 'wall-press', 'cryo-vent', 'sonic-shatter', 'tesla-arc', 'chain-hooks']) {
@@ -807,7 +807,7 @@ test('P14-04 computeChamberLightingModulation modulates brownouts, emergency tin
 
 test('P17-01 computeFirstPersonTrapBeat produces distinct theatrical camera and FX trajectories across traps', () => {
   const out = {};
-  const traps = ['gravity-well', 'laser-grid', 'cryo-vent', 'tesla-arc', 'sonic-shatter', 'flamethrower', 'acid-spray', 'spike-array', 'razor-wire'];
+  const traps = ['gravity-well', 'laser-grid', 'cryo-vent', 'tesla-arc', 'sonic-shatter', 'flamethrower', 'acid-spray', 'spike-array', 'ferrofluid-orb'];
   const pitches = new Set();
   for (const trap of traps) {
     const res = computeFirstPersonTrapBeat(trap, 1.9, 2.15, 0.05, 0.1, out);
@@ -874,7 +874,7 @@ test('P20-01 classifyThermalTell, warm probe inventory, and thermal sensor activ
   assert.equal(classifyThermalTell('hemorrhage-dart'), 'heat');
   assert.equal(classifyThermalTell('cryo-vent'), 'frost');
   assert.equal(classifyThermalTell('steam-autoclave'), 'frost');
-  assert.equal(classifyThermalTell('razor-wire'), null);
+  assert.equal(classifyThermalTell('ferrofluid-orb'), null);
   assert.equal(classifyThermalTell('chain-hooks'), null);
   assert.equal(classifyThermalTell(null), null);
 
@@ -940,10 +940,12 @@ test('P21-01 computeMovementNoise and doesPlayerNoiseTriggerSoundTrap gate acous
 test('P21-02 quiet-latch hatch durations and adjacent sound trap alert logic', () => {
   assert.ok(HATCH_QUIET_OPEN_DURATION_SEC > HATCH_OPEN_DURATION_SEC);
   assert.ok(HATCH_QUIET_CLOSE_DURATION_SEC > HATCH_CLOSE_DURATION_SEC);
-  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: true, adjacentSensorType: 'sound' }), false);
-  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'sound' }), true);
-  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'motion' }), false);
-  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'thermal' }), false);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: true, adjacentSensorType: 'sound', doorBOpen: true }), false);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'sound', doorBOpen: false }), false);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'sound' }), false);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'sound', doorBOpen: true }), true);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'motion', doorBOpen: true }), false);
+  assert.equal(shouldHatchAlertAdjacentSoundTrap({ quiet: false, adjacentSensorType: 'thermal', doorBOpen: true }), false);
 });
 
 test('P21-03 stepBreathHold, classifyNoiseFloor, and computeHeartbeatCadence model somatic stealth feedback', () => {

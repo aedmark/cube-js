@@ -135,6 +135,52 @@
               <button type="button" class="plain-button doorway-abort" data-doorway-abort>Close Door A (Q)</button>
             </div>
           </div>
+          <div class="lens-splatter" data-lens-splatter hidden aria-hidden="true">
+            <svg viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <radialGradient id="jamCore" cx="50%" cy="46%" r="58%">
+                  <stop offset="0%" stop-color="#c01020" stop-opacity="0.96"/>
+                  <stop offset="68%" stop-color="#8b0712" stop-opacity="0.92"/>
+                  <stop offset="100%" stop-color="#4e0308" stop-opacity="0.95"/>
+                </radialGradient>
+              </defs>
+              <!-- Edge and corner strawberry-jam blobs leaving center partially clear for the reveal -->
+              <path fill="url(#jamCore)" d="M-20,-18 C95,-8 188,28 214,88 C236,138 176,178 134,154 C96,132 108,214 58,236 C24,251 -12,212 -24,162 Z"/>
+              <path fill="url(#jamCore)" d="M1020,-22 L764,-18 C752,32 786,78 836,84 C814,132 854,194 912,186 C944,234 992,258 1024,238 Z"/>
+              <path fill="url(#jamCore)" d="M-24,642 L-16,408 C42,418 74,462 118,454 C162,446 218,494 202,546 C252,554 318,596 312,642 Z"/>
+              <path fill="url(#jamCore)" d="M1024,642 L688,638 C714,586 764,562 802,522 C844,478 898,468 946,432 C982,404 1012,412 1026,448 Z"/>
+              <!-- Off-center burst flecks and pulp seeds -->
+              <circle cx="298" cy="146" r="18" fill="#a20a18"/>
+              <circle cx="332" cy="184" r="7" fill="#c81626"/>
+              <circle cx="264" cy="212" r="11" fill="#7c0610"/>
+              <circle cx="678" cy="138" r="22" fill="#9a0916"/>
+              <circle cx="642" cy="176" r="8" fill="#c41422"/>
+              <circle cx="728" cy="216" r="14" fill="#820612"/>
+              <circle cx="774" cy="306" r="16" fill="#9c0a18"/>
+              <circle cx="818" cy="342" r="9" fill="#c81626"/>
+              <circle cx="212" cy="348" r="15" fill="#8e0814"/>
+              <circle cx="258" cy="396" r="8" fill="#bc1424"/>
+              <circle cx="404" cy="86" r="12" fill="#960814"/>
+              <circle cx="574" cy="72" r="9" fill="#b4101e"/>
+              <circle cx="486" cy="534" r="13" fill="#8e0814"/>
+              <circle cx="536" cy="564" r="8" fill="#b8101e"/>
+              <!-- Glossy wet highlights -->
+              <path fill="none" stroke="rgba(255,220,225,0.42)" stroke-width="6" stroke-linecap="round" d="M46,54 Q112,42 152,78 M834,42 Q896,58 924,96 M74,522 Q128,494 166,528 M848,546 Q908,506 962,518"/>
+              <circle cx="292" cy="140" r="4" fill="rgba(255,225,230,0.48)"/>
+              <circle cx="670" cy="131" r="5" fill="rgba(255,225,230,0.46)"/>
+              <circle cx="768" cy="300" r="3.5" fill="rgba(255,225,230,0.45)"/>
+              <!-- Gravity drips that slide down during wall retraction -->
+              <g class="lens-splatter-drips">
+                <path fill="url(#jamCore)" d="M98,136 C98,186 86,254 86,294 C86,314 114,314 114,294 C114,254 106,186 106,136 Z"/>
+                <path fill="url(#jamCore)" d="M188,128 C188,176 178,228 178,262 C178,278 202,278 202,262 C202,228 196,176 196,128 Z"/>
+                <path fill="url(#jamCore)" d="M674,148 C674,198 666,262 666,304 C666,322 690,322 690,304 C690,262 682,198 682,148 Z"/>
+                <path fill="url(#jamCore)" d="M846,96 C846,162 836,246 836,302 C836,324 866,324 866,302 C866,246 858,162 858,96 Z"/>
+                <path fill="url(#jamCore)" d="M936,164 C936,232 928,314 928,366 C928,386 954,386 954,366 C954,314 946,232 946,164 Z"/>
+                <path fill="url(#jamCore)" d="M398,88 C398,126 392,166 392,192 C392,205 410,205 410,192 C410,166 404,126 404,88 Z"/>
+                <path fill="url(#jamCore)" d="M294,154 C294,196 288,242 288,270 C288,284 308,284 308,270 C308,242 302,196 302,154 Z"/>
+              </g>
+            </svg>
+          </div>
           <div class="trap-overlay" data-trap-overlay hidden role="alert">
             <p class="trap-kicker">CONTAINMENT BREACH // PRIME-POWER HAZARD</p>
             <h3 data-trap-title>Trap triggered</h3>

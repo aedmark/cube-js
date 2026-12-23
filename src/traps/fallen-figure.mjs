@@ -1,7 +1,96 @@
-import { createRagdollSkeleton } from '../ragdoll.mjs';
+import { RAGDOLL_JOINTS, createRagdollSkeleton } from '../ragdoll.mjs';
 import {
-  HALF, clamp01, lerp, makeDropletSpriteMap, makeFabricMaps, makeFlameSpriteMap, makeSmokeSpriteMap, smooth01
+  HALF,
+  PENDULUM_LIMB_HORIZONTAL,
+  PENDULUM_LIMB_STANDING,
+  PENDULUM_SPLIT_PULL,
+  PENDULUM_SUSPEND_Y,
+  TRAP_CUTSCENE_TIMING,
+  VORTEX_IMPALE_TIMES,
+  clamp01,
+  lerp,
+  makeDropletSpriteMap,
+  makeFabricMaps,
+  makeFlameSpriteMap,
+  makeSmokeSpriteMap,
+  smooth01
 } from './shared.mjs';
+
+const PENDULUM_GRAPPLE_JOINTS = Object.freeze([
+  RAGDOLL_JOINTS[0].pos, // pelvis
+  RAGDOLL_JOINTS[1].pos, // spine
+  RAGDOLL_JOINTS[2].pos, // chest
+  RAGDOLL_JOINTS[3].pos, // head
+  RAGDOLL_JOINTS[4].pos, // lShoulder
+  Object.freeze([-0.72, 3.85, 0.55]), // lElbow
+  PENDULUM_LIMB_STANDING[0], // lHand
+  RAGDOLL_JOINTS[7].pos, // rShoulder
+  Object.freeze([0.72, 3.85, 0.55]), // rElbow
+  PENDULUM_LIMB_STANDING[1], // rHand
+  RAGDOLL_JOINTS[10].pos, // lHip
+  Object.freeze([-0.32, 1.50, 0.32]), // lKnee
+  PENDULUM_LIMB_STANDING[2], // lFoot
+  RAGDOLL_JOINTS[13].pos, // rHip
+  Object.freeze([0.32, 1.50, 0.32]), // rKnee
+  PENDULUM_LIMB_STANDING[3] // rFoot
+]);
+
+const HOOK_GRAPPLE_JOINTS = Object.freeze([
+  RAGDOLL_JOINTS[0].pos, // pelvis
+  RAGDOLL_JOINTS[1].pos, // spine
+  RAGDOLL_JOINTS[2].pos, // chest
+  RAGDOLL_JOINTS[3].pos, // head
+  RAGDOLL_JOINTS[4].pos, // lShoulder
+  Object.freeze([-0.74, 3.65, 0.45]), // lElbow
+  Object.freeze([-0.62, 4.10, 0.95]), // lHand
+  RAGDOLL_JOINTS[7].pos, // rShoulder
+  Object.freeze([0.74, 3.65, 0.45]), // rElbow
+  Object.freeze([0.62, 4.10, 0.95]), // rHand
+  RAGDOLL_JOINTS[10].pos, // lHip
+  Object.freeze([-0.32, 1.50, 0.30]), // lKnee
+  Object.freeze([-0.34, 0.28, 0.48]), // lFoot
+  RAGDOLL_JOINTS[13].pos, // rHip
+  Object.freeze([0.32, 1.50, 0.30]), // rKnee
+  Object.freeze([0.34, 0.28, 0.48]) // rFoot
+]);
+
+const VORTEX_GRAPPLE_JOINTS = Object.freeze([
+  RAGDOLL_JOINTS[0].pos, // pelvis
+  RAGDOLL_JOINTS[1].pos, // spine
+  RAGDOLL_JOINTS[2].pos, // chest
+  RAGDOLL_JOINTS[3].pos, // head
+  RAGDOLL_JOINTS[4].pos, // lShoulder
+  Object.freeze([-0.82, 3.75, 0.35]), // lElbow
+  Object.freeze([-0.88, 3.60, 0.78]), // lHand
+  RAGDOLL_JOINTS[7].pos, // rShoulder
+  Object.freeze([0.82, 3.75, 0.35]), // rElbow
+  Object.freeze([0.88, 3.60, 0.78]), // rHand
+  RAGDOLL_JOINTS[10].pos, // lHip
+  Object.freeze([-0.32, 1.50, 0.28]), // lKnee
+  Object.freeze([-0.34, 0.28, 0.45]), // lFoot
+  RAGDOLL_JOINTS[13].pos, // rHip
+  Object.freeze([0.32, 1.50, 0.28]), // rKnee
+  Object.freeze([0.34, 0.28, 0.45]) // rFoot
+]);
+
+const PENDULUM_HORIZ_JOINTS = Object.freeze([
+  Object.freeze([0, PENDULUM_SUSPEND_Y, 0.35]), // pelvis
+  Object.freeze([0, PENDULUM_SUSPEND_Y, -0.30]), // spine
+  Object.freeze([0, PENDULUM_SUSPEND_Y, -1.05]), // chest
+  Object.freeze([0, PENDULUM_SUSPEND_Y, -1.95]), // head
+  Object.freeze([-0.64, PENDULUM_SUSPEND_Y, -1.08]), // lShoulder
+  Object.freeze([-1.08, PENDULUM_SUSPEND_Y, -1.78]), // lElbow
+  PENDULUM_LIMB_HORIZONTAL[0], // lHand
+  Object.freeze([0.64, PENDULUM_SUSPEND_Y, -1.08]), // rShoulder
+  Object.freeze([1.08, PENDULUM_SUSPEND_Y, -1.78]), // rElbow
+  PENDULUM_LIMB_HORIZONTAL[1], // rHand
+  Object.freeze([-0.27, PENDULUM_SUSPEND_Y, 0.48]), // lHip
+  Object.freeze([-0.62, PENDULUM_SUSPEND_Y, 1.64]), // lKnee
+  PENDULUM_LIMB_HORIZONTAL[2], // lFoot
+  Object.freeze([0.27, PENDULUM_SUSPEND_Y, 0.48]), // rHip
+  Object.freeze([0.62, PENDULUM_SUSPEND_Y, 1.64]), // rKnee
+  PENDULUM_LIMB_HORIZONTAL[3] // rFoot
+]);
 
 export function createFallenFigure(T) {
   const group = new T.Group();
@@ -50,8 +139,39 @@ export function createFallenFigure(T) {
     metalness: 0.05,
     roughness: 0.88
   });
+  const boneMat = new T.MeshStandardMaterial({
+    color: '#ded6c4',
+    emissive: new T.Color('#42c822'),
+    emissiveIntensity: 0,
+    metalness: 0.06,
+    roughness: 0.62
+  });
+  const socketMat = new T.MeshStandardMaterial({
+    color: '#121010',
+    metalness: 0.02,
+    roughness: 0.94
+  });
 
+  const fleshMeshes = [];
+  const boneGroups = [];
   const makeMesh = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+    const mesh = new T.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    fleshMeshes.push(mesh);
+    return mesh;
+  };
+  const makeBoneGroup = (parent) => {
+    const bg = new T.Group();
+    bg.visible = false;
+    parent.add(bg);
+    boneGroups.push(bg);
+    return bg;
+  };
+  const makeBone = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
     const mesh = new T.Mesh(geo, mat);
     mesh.position.set(x, y, z);
     mesh.rotation.set(rx, ry, rz);
@@ -67,11 +187,28 @@ export function createFallenFigure(T) {
   makeMesh(pelvisSeg, new T.BoxGeometry(0.97, 0.14, 0.56), strapMat, 0, 0.22, 0);
   makeMesh(pelvisSeg, new T.BoxGeometry(0.18, 0.16, 0.06), metalMat, 0, 0.22, 0.28);
   makeMesh(pelvisSeg, new T.BoxGeometry(0.16, 0.22, 0.12), trimMat, 0.46, 0.12, 0.10);
+  {
+    const b = makeBoneGroup(pelvisSeg);
+    makeBone(b, new T.BoxGeometry(0.22, 0.26, 0.16), boneMat, 0, 0.06, -0.09); // sacrum
+    const wingL = makeBone(b, new T.BoxGeometry(0.32, 0.28, 0.10), boneMat, -0.26, 0.10, 0, 0, 0.35, -0.22);
+    wingL.scale.set(1, 1, 0.9);
+    const wingR = makeBone(b, new T.BoxGeometry(0.32, 0.28, 0.10), boneMat, 0.26, 0.10, 0, 0, -0.35, 0.22);
+    wingR.scale.set(1, 1, 0.9);
+    makeBone(b, new T.TorusGeometry(0.20, 0.048, 6, 12, Math.PI), boneMat, 0, -0.06, 0.06, 0.25, 0, Math.PI); // pubic arch
+  }
   group.add(pelvisSeg);
 
   const spineSeg = new T.Group();
   makeMesh(spineSeg, new T.CylinderGeometry(0.41, 0.44, 0.72, 12), suitMat, 0, 0, 0);
   makeMesh(spineSeg, new T.BoxGeometry(0.06, 0.70, 0.04), metalMat, 0, 0, 0.41);
+  {
+    const b = makeBoneGroup(spineSeg);
+    for (let v = 0; v < 4; v++) {
+      const vy = -0.24 + v * 0.16;
+      makeBone(b, new T.CylinderGeometry(0.11, 0.12, 0.10, 8), boneMat, 0, vy, -0.06);
+      makeBone(b, new T.BoxGeometry(0.05, 0.06, 0.14), boneMat, 0, vy, -0.17);
+    }
+  }
   group.add(spineSeg);
 
   const chestSeg = new T.Group();
@@ -83,6 +220,32 @@ export function createFallenFigure(T) {
   makeMesh(chestSeg, new T.BoxGeometry(0.24, 0.14, 0.05), trimMat, 0.30, 0.14, 0.29);
   makeMesh(chestSeg, new T.CylinderGeometry(0.21, 0.24, 0.16, 12), trimMat, 0, 0.44, 0.02);
   makeMesh(chestSeg, new T.CylinderGeometry(0.17, 0.19, 0.17, 12), undershirtMat, 0, 0.45, 0.03);
+  {
+    const b = makeBoneGroup(chestSeg);
+    makeBone(b, new T.BoxGeometry(0.13, 0.54, 0.06), boneMat, 0, 0.02, 0.18); // sternum
+    makeBone(b, new T.CylinderGeometry(0.09, 0.10, 0.72, 8), boneMat, 0, 0.04, -0.18); // thoracic spine
+    for (let r = 0; r < 5; r++) {
+      const ry = -0.22 + r * 0.12;
+      const rx = 0.30 + (r === 2 ? 0.06 : r === 0 ? -0.02 : 0.02);
+      const rib = makeBone(b, new T.TorusGeometry(rx, 0.030, 6, 14, Math.PI * 1.65), boneMat, 0, ry, 0, Math.PI / 2, 0, Math.PI * 0.68);
+      rib.scale.set(1.15, 0.72, 1.0);
+    }
+    makeBone(b, new T.CylinderGeometry(0.034, 0.034, 0.42, 6), boneMat, -0.24, 0.34, 0.13, 0, 0, Math.PI * 0.46); // l clavicle
+    makeBone(b, new T.CylinderGeometry(0.034, 0.034, 0.42, 6), boneMat, 0.24, 0.34, 0.13, 0, 0, -Math.PI * 0.46); // r clavicle
+  }
+  const neckStump = new T.Group();
+  neckStump.position.set(0, 0.46, 0.02);
+  neckStump.visible = false;
+  const stumpMeatMat = new T.MeshStandardMaterial({
+    color: '#78080c',
+    emissive: new T.Color('#2a0204'),
+    emissiveIntensity: 0.25,
+    roughness: 0.22,
+    metalness: 0.08
+  });
+  makeBone(neckStump, new T.CylinderGeometry(0.145, 0.175, 0.15, 10), stumpMeatMat, 0, 0, 0);
+  makeBone(neckStump, new T.CylinderGeometry(0.055, 0.065, 0.13, 8), boneMat, 0, 0.08, -0.03);
+  chestSeg.add(neckStump);
   group.add(chestSeg);
 
   const headSeg = new T.Group();
@@ -97,6 +260,17 @@ export function createFallenFigure(T) {
   makeMesh(headSeg, new T.SphereGeometry(0.055, 8, 8), skinMat, 0.25, 0.02, -0.02);
   const hair = makeMesh(headSeg, new T.SphereGeometry(0.29, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, 0, 0.07, -0.03, -0.24, 0, 0);
   hair.scale.set(0.90, 1.02, 0.98);
+  {
+    const b = makeBoneGroup(headSeg);
+    const skull = makeBone(b, new T.SphereGeometry(0.24, 14, 12), boneMat, 0, 0.06, -0.01);
+    skull.scale.set(0.88, 1.02, 0.98);
+    makeBone(b, new T.BoxGeometry(0.22, 0.16, 0.19), boneMat, 0, -0.11, 0.07, 0.14, 0, 0); // mandible/jaw
+    makeBone(b, new T.BoxGeometry(0.18, 0.055, 0.05), boneMat, 0, -0.05, 0.17); // teeth bar
+    makeBone(b, new T.SphereGeometry(0.056, 8, 8), socketMat, -0.085, 0.05, 0.18); // l orbit
+    makeBone(b, new T.SphereGeometry(0.056, 8, 8), socketMat, 0.085, 0.05, 0.18); // r orbit
+    makeBone(b, new T.BoxGeometry(0.05, 0.075, 0.05), socketMat, 0, -0.01, 0.20, 0.1, 0, 0); // nasal cavity
+    makeBone(b, new T.CylinderGeometry(0.07, 0.08, 0.20, 8), boneMat, 0, -0.24, -0.04); // cervical spine
+  }
   group.add(headSeg);
 
   function buildUpperArm() {
@@ -104,6 +278,10 @@ export function createFallenFigure(T) {
     makeMesh(g, new T.SphereGeometry(0.17, 10, 10), suitMat, 0, 0.38, 0);
     makeMesh(g, new T.CapsuleGeometry(0.125, 0.58, 6, 10), suitMat, 0, 0, 0);
     makeMesh(g, new T.SphereGeometry(0.115, 10, 8), trimMat, 0, -0.40, -0.02);
+    const b = makeBoneGroup(g);
+    makeBone(b, new T.SphereGeometry(0.078, 8, 8), boneMat, 0, 0.37, 0);
+    makeBone(b, new T.CylinderGeometry(0.042, 0.038, 0.72, 7), boneMat, 0, 0, 0);
+    makeBone(b, new T.BoxGeometry(0.12, 0.06, 0.06), boneMat, 0, -0.37, 0);
     group.add(g);
     return g;
   }
@@ -115,6 +293,13 @@ export function createFallenFigure(T) {
     makeMesh(g, new T.BoxGeometry(0.12, 0.17, 0.15), skinMat, 0, -0.44, 0.01);
     makeMesh(g, new T.BoxGeometry(0.10, 0.15, 0.13), skinMat, -side * 0.02, -0.57, 0.03, 0.24, 0, 0);
     makeMesh(g, new T.BoxGeometry(0.05, 0.11, 0.05), skinMat, -side * 0.06, -0.45, 0.09, -0.3, 0, -side * 0.35);
+    const b = makeBoneGroup(g);
+    makeBone(b, new T.CylinderGeometry(0.028, 0.024, 0.68, 6), boneMat, -0.034, 0.02, 0); // radius
+    makeBone(b, new T.CylinderGeometry(0.028, 0.024, 0.68, 6), boneMat, 0.034, 0.02, 0); // ulna
+    makeBone(b, new T.BoxGeometry(0.09, 0.08, 0.05), boneMat, 0, -0.38, 0.01); // carpals
+    for (let f = -1; f <= 1; f++) {
+      makeBone(b, new T.CylinderGeometry(0.012, 0.010, 0.16, 5), boneMat, f * 0.032, -0.50, 0.03, 0.20, 0, -f * 0.14);
+    }
     group.add(g);
     return g;
   }
@@ -124,6 +309,10 @@ export function createFallenFigure(T) {
     makeMesh(g, new T.CapsuleGeometry(0.17, 0.88, 6, 10), suitMat, 0, 0, 0);
     makeMesh(g, new T.BoxGeometry(0.08, 0.36, 0.28), trimMat, side * 0.17, 0, 0.02);
     makeMesh(g, new T.BoxGeometry(0.22, 0.24, 0.13), strapMat, 0, -0.58, 0.12);
+    const b = makeBoneGroup(g);
+    makeBone(b, new T.SphereGeometry(0.09, 8, 8), boneMat, -side * 0.05, 0.50, 0); // femoral head
+    makeBone(b, new T.CylinderGeometry(0.056, 0.048, 1.02, 7), boneMat, 0, 0, 0); // femur
+    makeBone(b, new T.BoxGeometry(0.14, 0.08, 0.09), boneMat, 0, -0.52, 0); // condyles
     group.add(g);
     return g;
   }
@@ -132,6 +321,10 @@ export function createFallenFigure(T) {
     const g = new T.Group();
     makeMesh(g, new T.CapsuleGeometry(0.14, 0.88, 6, 10), suitMat, 0, 0, 0);
     makeMesh(g, new T.CylinderGeometry(0.14, 0.15, 0.20, 10), strapMat, 0, -0.50, 0);
+    const b = makeBoneGroup(g);
+    makeBone(b, new T.CylinderGeometry(0.046, 0.038, 1.0, 7), boneMat, -0.022, 0, 0.01); // tibia
+    makeBone(b, new T.CylinderGeometry(0.024, 0.020, 0.96, 6), boneMat, 0.048, -0.02, -0.01); // fibula
+    makeBone(b, new T.BoxGeometry(0.12, 0.06, 0.07), boneMat, 0, -0.50, 0);
     group.add(g);
     return g;
   }
@@ -142,6 +335,11 @@ export function createFallenFigure(T) {
     makeMesh(g, new T.BoxGeometry(0.24, 0.16, 0.44), strapMat, 0, -0.06, 0.11);
     makeMesh(g, new T.SphereGeometry(0.12, 10, 8), strapMat, 0, -0.06, 0.28);
     makeMesh(g, new T.BoxGeometry(0.26, 0.06, 0.48), undershirtMat, 0, -0.15, 0.12);
+    const b = makeBoneGroup(g);
+    makeBone(b, new T.BoxGeometry(0.11, 0.10, 0.14), boneMat, 0, -0.06, -0.04); // calcaneus
+    for (let m = -1; m <= 1; m++) {
+      makeBone(b, new T.CylinderGeometry(0.016, 0.014, 0.30, 5), boneMat, m * 0.042, -0.08, 0.13, Math.PI / 2, 0, 0);
+    }
     group.add(g);
     return g;
   }
@@ -182,6 +380,9 @@ export function createFallenFigure(T) {
     { mat: hairMat, baseColor: hairMat.color.clone(), baseRough: hairMat.roughness }
   ];
   const charColor = new T.Color('#141010');
+  const scaldColor = new T.Color('#8f241e');
+  const soakColor = new T.Color('#42080a');
+  const jamColor = new T.Color('#850814');
   const meltColor = new T.Color('#4d6e35');
   const frostColor = new T.Color('#d8f4ff');
 
@@ -240,6 +441,19 @@ export function createFallenFigure(T) {
   meltPuddle.position.set(0, 0.025, 0);
   meltPuddle.visible = false;
   group.add(meltPuddle);
+
+  const jamMoundMat = new T.MeshStandardMaterial({
+    color: '#860814',
+    emissive: new T.Color('#220205'),
+    emissiveIntensity: 0.20,
+    metalness: 0.06,
+    roughness: 0.12
+  });
+  const jamMound = new T.Mesh(new T.SphereGeometry(1.15, 16, 10), jamMoundMat);
+  jamMound.scale.set(1.25, 0.14, 1.35);
+  jamMound.position.set(0, 0.05, 0);
+  jamMound.visible = false;
+  group.add(jamMound);
 
   const bodySteamCount = 64;
   const bodySteamPos = new Float32Array(bodySteamCount * 3);
@@ -387,20 +601,35 @@ export function createFallenFigure(T) {
   let effectElapsed = 0;
   let burnProgress = 0;
   let meltProgress = 0;
+  let jamProgress = 0;
   let freezeProgress = 0;
   let shockIntensity = 0;
   let severed = false;
+  let ferroImpaled = false;
+  let vortexGrappled = false;
   let pieceSimElapsed = 0;
 
   function resetEffects() {
     effectElapsed = 0;
     burnProgress = 0;
     meltProgress = 0;
+    jamProgress = 0;
     freezeProgress = 0;
     shockIntensity = 0;
     severed = false;
+    ferroImpaled = false;
+    vortexGrappled = false;
     pieceSimElapsed = 0;
     for (const seg of allSegments) seg.scale.set(1, 1, 1);
+    for (const mesh of fleshMeshes) {
+      mesh.visible = true;
+      mesh.scale.set(1, 1, 1);
+    }
+    for (const bg of boneGroups) bg.visible = false;
+    boneMat.emissiveIntensity = 0;
+    neckStump.visible = false;
+    headSeg.visible = true;
+    headSeg.scale.set(1, 1, 1);
     for (const entry of trackedMats) {
       entry.mat.color.copy(entry.baseColor);
       entry.mat.roughness = entry.baseRough;
@@ -409,10 +638,13 @@ export function createFallenFigure(T) {
     }
     bodyFirePoints.visible = false;
     bodySmokePoints.visible = false;
+    bodySmokeMat.color.set('#2b2726');
     bodyFireLight.visible = false;
     bodyFireLight.intensity = 0;
     meltPuddle.visible = false;
     meltPuddle.scale.set(1, 1, 1);
+    jamMound.visible = false;
+    jamMound.scale.set(1.25, 0.14, 1.35);
     bodySteamPoints.visible = false;
     bodyArcPoints.visible = false;
   }
@@ -523,7 +755,7 @@ export function createFallenFigure(T) {
     }
   }
 
-  function updateBodyTrapEffects(trapType, tElapsed, worldX = 0, worldZ = 0, worldYaw = 0) {
+  function updateBodyTrapEffects(trapType, tElapsed, worldX = 0, worldZ = 0, worldYaw = 0, phase = 'impact') {
     if (trapType === 'hatch-shear') {
       bodyFirePoints.visible = false;
       bodySmokePoints.visible = false;
@@ -536,15 +768,70 @@ export function createFallenFigure(T) {
       }
       return;
     }
-    if (trapType === 'razor-wire') {
+    if (trapType === 'wall-press') {
       bodyFirePoints.visible = false;
       bodySmokePoints.visible = false;
       bodyFireLight.visible = false;
       meltPuddle.visible = false;
       bodySteamPoints.visible = false;
       bodyArcPoints.visible = false;
-      if (tElapsed >= 0.62) {
-        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 0.62, 0.82, 0.80);
+      jamProgress = phase === 'fallen' ? 1.0 : smooth01(tElapsed / 0.35);
+      for (const seg of allSegments) {
+        seg.scale.set(1.38, 0.14, 1.32);
+        if (seg.position.y > 0.10) seg.position.y = 0.10;
+      }
+      for (const entry of trackedMats) {
+        entry.mat.color.copy(entry.baseColor).lerp(jamColor, jamProgress * 0.94);
+        entry.mat.roughness = lerp(entry.baseRough, 0.12, jamProgress);
+        entry.mat.emissive?.setRGB(0.26, 0.02, 0.04);
+        if ('emissiveIntensity' in entry.mat) entry.mat.emissiveIntensity = jamProgress * 0.28;
+      }
+      ragdoll.getJointPosition('spine', jointScratch);
+      jamMound.visible = jamProgress > 0.02;
+      const ms = lerp(0.45, 1.18, jamProgress);
+      jamMound.position.set(jointScratch.x, 0.05, jointScratch.z);
+      jamMound.scale.set(1.25 * ms, 0.14 * lerp(0.65, 1.0, jamProgress), 1.35 * ms);
+      return;
+    }
+    if (trapType === 'ferrofluid-orb') {
+      const bleedT = clamp01((tElapsed - 0.35) / 1.4);
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = false;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+      for (const entry of trackedMats) {
+        entry.mat.color.copy(entry.baseColor).lerp(soakColor, bleedT * 0.68);
+        entry.mat.roughness = lerp(entry.baseRough, 0.26, bleedT);
+      }
+      return;
+    }
+    if (trapType === 'sonic-shatter') {
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = false;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+      const explodeAt = TRAP_CUTSCENE_TIMING.SONIC_EXPLODE_AT;
+      if (tElapsed < explodeAt) {
+        const swellT = smooth01(tElapsed / explodeAt);
+        const tremor = Math.sin(tElapsed * 68) * 0.045 * swellT;
+        headSeg.visible = true;
+        neckStump.visible = false;
+        headSeg.scale.setScalar(1.0 + swellT * 0.28 + tremor);
+        skinMat.emissive.setRGB(0.72, 0.05, 0.06);
+        skinMat.emissiveIntensity = swellT * 0.72;
+      } else {
+        headSeg.visible = false;
+        headSeg.scale.set(1, 1, 1);
+        neckStump.visible = true;
+        const goreT = smooth01((tElapsed - explodeAt) / 0.85);
+        for (const entry of trackedMats) {
+          entry.mat.color.copy(entry.baseColor).lerp(soakColor, goreT * 0.72);
+          entry.mat.roughness = lerp(entry.baseRough, 0.22, goreT);
+        }
       }
       return;
     }
@@ -555,13 +842,30 @@ export function createFallenFigure(T) {
       meltPuddle.visible = false;
       bodySteamPoints.visible = false;
       bodyArcPoints.visible = false;
-      const heat = clamp01(1 - Math.max(0, tElapsed - 0.5) / 3.2) * smooth01(tElapsed / 0.35);
+      const p2End = TRAP_CUTSCENE_TIMING.LASER_PASS2_END;
+      const collapseAt = TRAP_CUTSCENE_TIMING.LASER_COLLAPSE_AT;
+      const t = phase === 'fallen' && tElapsed < collapseAt + 1.2 ? collapseAt + Math.max(1.2, tElapsed) : tElapsed;
+      const heat = clamp01(1 - Math.max(0, t - p2End) / 3.2) * smooth01(t / 0.45);
+      const goreT = t >= collapseAt ? smooth01((t - collapseAt) / 0.9) : 0;
       for (const entry of trackedMats) {
-        entry.mat.emissive?.setRGB(1.0, 0.28, 0.06);
-        if ('emissiveIntensity' in entry.mat) entry.mat.emissiveIntensity = heat * 0.72;
+        entry.mat.color.copy(entry.baseColor).lerp(soakColor, goreT * 0.72);
+        entry.mat.roughness = lerp(entry.baseRough, 0.22, goreT);
+        entry.mat.emissive?.setRGB(1.0, 0.22, 0.05);
+        if ('emissiveIntensity' in entry.mat) entry.mat.emissiveIntensity = heat * 0.68;
       }
-      if (tElapsed >= 0.72) {
-        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 0.72, 0.36, 0.30);
+      if (t < collapseAt) {
+        setStandingPose();
+        if (t >= p2End) {
+          const shiver = Math.sin(t * 36) * 0.015 * smooth01((t - p2End) / 0.35);
+          for (let i = 1; i <= 9; i++) ragdoll.x[i] += shiver;
+        }
+        syncMeshes();
+      } else {
+        if (!severed) {
+          setStandingPose();
+          syncMeshes();
+        }
+        stepSeveredPieces(t, worldX, worldZ, worldYaw, collapseAt, 0.42, 0.34);
       }
       return;
     }
@@ -635,41 +939,47 @@ export function createFallenFigure(T) {
     }
     if (trapType === 'flamethrower') {
       burnProgress = clamp01(tElapsed / 2.2);
-      bodyFirePoints.visible = true;
+      const extinguishT = smooth01((tElapsed - 3.2) / 3.0);
+      const fireActive = extinguishT < 0.96;
+      bodyFirePoints.visible = fireActive;
       bodySmokePoints.visible = true;
-      bodyFireLight.visible = true;
+      bodyFireLight.visible = fireActive;
       meltPuddle.visible = false;
       bodySteamPoints.visible = false;
       bodyArcPoints.visible = false;
 
       for (const entry of trackedMats) {
-        entry.mat.color.copy(entry.baseColor).lerp(charColor, burnProgress * 0.88);
-        entry.mat.roughness = lerp(entry.baseRough, 0.95, burnProgress);
+        entry.mat.color.copy(entry.baseColor).lerp(charColor, burnProgress * 0.94);
+        entry.mat.roughness = lerp(entry.baseRough, 0.96, burnProgress);
         entry.mat.emissive?.setRGB(1.0, 0.24, 0.04);
         if ('emissiveIntensity' in entry.mat) {
-          const ember = tElapsed < 2.2 ? (0.45 + 0.35 * Math.sin(tElapsed * 18)) : 0.22;
+          const ember = tElapsed < 2.2 ? (0.45 + 0.35 * Math.sin(tElapsed * 18)) : lerp(0.45, 0.06, extinguishT);
           entry.mat.emissiveIntensity = burnProgress * ember;
         }
       }
 
-      ragdoll.getJointPosition('spine', jointScratch);
-      bodyFireLight.color.set('#ff5c18');
-      bodyFireLight.position.set(jointScratch.x, jointScratch.y + 0.6, jointScratch.z);
-      bodyFireLight.intensity = (tElapsed < 2.0 ? 22 : 10) + 6 * Math.sin(tElapsed * 22);
+      if (fireActive) {
+        ragdoll.getJointPosition('spine', jointScratch);
+        bodyFireLight.color.set('#ff5c18');
+        bodyFireLight.position.set(jointScratch.x, jointScratch.y + 0.6, jointScratch.z);
+        bodyFireLight.intensity = lerp(18, 0, extinguishT) + 5 * (1 - extinguishT) * Math.sin(tElapsed * 22);
 
-      for (let i = 0; i < bodyFireCount; i++) {
-        const jName = bodyFireJoints[i % bodyFireJoints.length];
-        ragdoll.getJointPosition(jName, jointScratch);
-        const phase = ((tElapsed * 2.1 + i * 0.17) % 1.0);
-        const ang = i * 2.399 + tElapsed * 2.4;
-        const rad = 0.08 + phase * 0.28;
-        bodyFirePos[i * 3] = jointScratch.x + Math.cos(ang) * rad;
-        bodyFirePos[i * 3 + 1] = Math.max(0.08, jointScratch.y + phase * 1.15);
-        bodyFirePos[i * 3 + 2] = jointScratch.z + Math.sin(ang) * rad;
+        const flameHeight = lerp(1.15, 0.25, extinguishT);
+        for (let i = 0; i < bodyFireCount; i++) {
+          const jName = bodyFireJoints[i % bodyFireJoints.length];
+          ragdoll.getJointPosition(jName, jointScratch);
+          const phase = ((tElapsed * 2.1 + i * 0.17) % 1.0);
+          const ang = i * 2.399 + tElapsed * 2.4;
+          const rad = 0.08 + phase * 0.28;
+          bodyFirePos[i * 3] = jointScratch.x + Math.cos(ang) * rad;
+          bodyFirePos[i * 3 + 1] = Math.max(0.08, jointScratch.y + phase * flameHeight);
+          bodyFirePos[i * 3 + 2] = jointScratch.z + Math.sin(ang) * rad;
+        }
+        bodyFireAttr.needsUpdate = true;
+        bodyFireMat.opacity = lerp(0.94, 0, extinguishT);
       }
-      bodyFireAttr.needsUpdate = true;
-      bodyFireMat.opacity = tElapsed < 2.5 ? 0.90 : 0.62;
 
+      bodySmokeMat.color.set('#14100e');
       for (let i = 0; i < bodySmokeCount; i++) {
         const jName = bodyFireJoints[(i * 3) % bodyFireJoints.length];
         ragdoll.getJointPosition(jName, jointScratch);
@@ -680,7 +990,36 @@ export function createFallenFigure(T) {
         bodySmokePos[i * 3 + 2] = jointScratch.z + Math.sin(swirl) * (0.15 + phase * 0.55);
       }
       bodySmokeAttr.needsUpdate = true;
-      bodySmokeMat.opacity = 0.18 + burnProgress * 0.36;
+      bodySmokeMat.opacity = lerp(0.28 + burnProgress * 0.50, 0.46, extinguishT);
+      return;
+    }
+
+    if (trapType === 'steam-autoclave') {
+      const scaldProgress = clamp01(tElapsed / 1.8);
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = false;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = true;
+      bodyArcPoints.visible = false;
+
+      for (const entry of trackedMats) {
+        entry.mat.color.copy(entry.baseColor).lerp(scaldColor, scaldProgress * 0.72);
+        entry.mat.roughness = lerp(entry.baseRough, 0.22, scaldProgress);
+      }
+
+      for (let i = 0; i < bodySteamCount; i++) {
+        const jName = bodyFireJoints[i % bodyFireJoints.length];
+        ragdoll.getJointPosition(jName, jointScratch);
+        const phase = ((tElapsed * 1.45 + i * 0.19) % 1.0);
+        const swirl = tElapsed * 2.2 + i * 1.7;
+        const rad = 0.14 + phase * 0.55;
+        bodySteamPos[i * 3] = jointScratch.x + Math.cos(swirl) * rad;
+        bodySteamPos[i * 3 + 1] = jointScratch.y + 0.08 + phase * 2.25;
+        bodySteamPos[i * 3 + 2] = jointScratch.z + Math.sin(swirl) * rad;
+      }
+      bodySteamAttr.needsUpdate = true;
+      bodySteamMat.opacity = 0.34 + scaldProgress * 0.44;
       return;
     }
 
@@ -696,9 +1035,10 @@ export function createFallenFigure(T) {
       for (const entry of trackedMats) {
         entry.mat.color.copy(entry.baseColor).lerp(charColor, burnProgress * 0.92);
         entry.mat.roughness = lerp(entry.baseRough, 0.96, burnProgress);
-        entry.mat.emissive?.setRGB(1.0, 0.22, 0.03);
+        entry.mat.emissive?.setRGB(1.0, lerp(0.22, 0.58, burnProgress), lerp(0.03, 0.14, burnProgress));
         if ('emissiveIntensity' in entry.mat) {
-          const ember = tElapsed < 2.2 ? (0.58 + 0.28 * Math.sin(tElapsed * 24)) : 0.16;
+          const cool = clamp01((tElapsed - 2.1) / 1.4);
+          const ember = lerp(1.85, 0.22, cool);
           entry.mat.emissiveIntensity = burnProgress * ember;
         }
       }
@@ -751,29 +1091,33 @@ export function createFallenFigure(T) {
     }
 
     if (trapType === 'acid-spray') {
-      meltProgress = clamp01((tElapsed - 0.30) / 2.6);
+      meltProgress = clamp01((tElapsed - 0.30) / 2.1);
+      const dissipate = smooth01((tElapsed - 3.0) / 3.0);
       bodyFirePoints.visible = false;
       bodySmokePoints.visible = false;
       bodyFireLight.visible = false;
       bodyArcPoints.visible = false;
       meltPuddle.visible = meltProgress > 0.02;
-      bodySteamPoints.visible = true;
+      bodySteamPoints.visible = dissipate < 0.96;
 
-      const scaleY = lerp(1.0, 0.16, meltProgress);
-      const scaleXZ = lerp(1.0, 1.34, meltProgress);
-      for (const seg of allSegments) {
-        seg.scale.set(scaleXZ, scaleY, scaleXZ);
-        if (meltProgress > 0) {
-          seg.position.y = lerp(seg.position.y, 0.07, meltProgress * 0.85);
-        }
+      // Dissolve suit/flesh meshes independently while keeping segment transforms live for the skeleton
+      const fleshScale = lerp(1.0, 0.12, meltProgress);
+      const hideFlesh = meltProgress >= 0.94;
+      for (const mesh of fleshMeshes) {
+        mesh.visible = !hideFlesh;
+        mesh.scale.set(fleshScale, fleshScale, fleshScale);
       }
+      const showSkeleton = meltProgress > 0.16;
+      for (const bg of boneGroups) bg.visible = showSkeleton;
+      boneMat.emissive.setRGB(0.26, 0.78, 0.14);
+      boneMat.emissiveIntensity = showSkeleton ? (0.42 * (1 - dissipate) + 0.02) : 0;
 
       for (const entry of trackedMats) {
         entry.mat.color.copy(entry.baseColor).lerp(meltColor, meltProgress * 0.85);
         entry.mat.roughness = lerp(entry.baseRough, 0.16, meltProgress);
         entry.mat.emissive?.setRGB(0.24, 0.70, 0.12);
         if ('emissiveIntensity' in entry.mat) {
-          entry.mat.emissiveIntensity = meltProgress * (0.34 + 0.08 * Math.sin(tElapsed * 11));
+          entry.mat.emissiveIntensity = meltProgress * (1 - dissipate * 0.75) * (0.34 + 0.08 * Math.sin(tElapsed * 11));
         }
       }
 
@@ -781,7 +1125,7 @@ export function createFallenFigure(T) {
       meltPuddle.position.set(jointScratch.x, 0.025, jointScratch.z);
       const puddleR = 0.35 + meltProgress * 2.25;
       meltPuddle.scale.set(puddleR, 1, puddleR * 1.12);
-      meltPuddleMat.opacity = 0.25 + meltProgress * 0.65;
+      meltPuddleMat.opacity = lerp(0.25 + meltProgress * 0.57, 0.14, dissipate);
 
       for (let i = 0; i < bodySteamCount; i++) {
         const jName = bodyFireJoints[i % bodyFireJoints.length];
@@ -794,33 +1138,7 @@ export function createFallenFigure(T) {
         bodySteamPos[i * 3 + 2] = jointScratch.z + Math.sin(ang) * rad;
       }
       bodySteamAttr.needsUpdate = true;
-      bodySteamMat.opacity = 0.30 + meltProgress * 0.45;
-      return;
-    }
-
-    if (trapType === 'chain-hooks') {
-      bodyFirePoints.visible = false;
-      bodySmokePoints.visible = false;
-      bodyFireLight.visible = false;
-      meltPuddle.visible = false;
-      bodySteamPoints.visible = false;
-      bodyArcPoints.visible = false;
-      if (tElapsed >= 1.35) {
-        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 1.35, 1.35, 1.15);
-      }
-      return;
-    }
-
-    if (trapType === 'pendulum-scythes') {
-      bodyFirePoints.visible = false;
-      bodySmokePoints.visible = false;
-      bodyFireLight.visible = false;
-      meltPuddle.visible = false;
-      bodySteamPoints.visible = false;
-      bodyArcPoints.visible = false;
-      if (tElapsed >= 0.40) {
-        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 0.40, 0.92, 0.72);
-      }
+      bodySteamMat.opacity = lerp(0.30 + meltProgress * 0.42, 0.12, dissipate);
       return;
     }
 
@@ -831,8 +1149,26 @@ export function createFallenFigure(T) {
       meltPuddle.visible = false;
       bodySteamPoints.visible = false;
       bodyArcPoints.visible = false;
-      if (tElapsed >= 0.46) {
-        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 0.46, 0.58, 0.45);
+      const t = phase === 'fallen' && tElapsed < 3.6 ? 2.40 + Math.max(1.2, tElapsed) : tElapsed;
+      if (t >= 2.40) {
+        stepSeveredPieces(t, worldX, worldZ, worldYaw, 2.40, 0.72, 0.65);
+      }
+      return;
+    }
+
+    if (trapType === 'floor-maw') {
+      bodyFirePoints.visible = false;
+      bodySmokePoints.visible = false;
+      bodyFireLight.visible = false;
+      meltPuddle.visible = false;
+      bodySteamPoints.visible = false;
+      bodyArcPoints.visible = false;
+      if (tElapsed >= 0.42) {
+        if (!severed && tElapsed > 0.65) {
+          ragdoll.reset();
+          syncMeshes();
+        }
+        stepSeveredPieces(tElapsed, worldX, worldZ, worldYaw, 0.42, 1.35, 1.35);
       }
       return;
     }
@@ -868,15 +1204,236 @@ export function createFallenFigure(T) {
     resetEffects();
   }
 
+  function setHeadVisible(visible) {
+    headSeg.visible = Boolean(visible);
+  }
+
   function resetPose() {
     ragdoll.reset();
     launchedTrap = null;
     lastSteppedElapsed = 0;
+    headSeg.visible = true;
     resetEffects();
     syncMeshes();
   }
 
-  function setPose(phase, elapsed = 0, trapType = 'razor-wire', dtSec = null, worldX = 0, worldZ = 0, worldYaw = 0) {
+  const upperHalfSegs = [
+    spineSeg, chestSeg, headSeg,
+    leftUpperArm, leftForearm, rightUpperArm, rightForearm
+  ];
+  const lowerHalfSegs = [
+    pelvisSeg, leftThigh, leftShin, leftBoot, rightThigh, rightShin, rightBoot
+  ];
+
+  const GRAPPLE_LIMB_INDICES = [
+    [5, 6],   // lElbow, lHand
+    [8, 9],   // rElbow, rHand
+    [11, 12], // lKnee, lFoot
+    [14, 15]  // rKnee, rFoot
+  ];
+
+  const GRAPPLE_SHOOT_OFFSETS = [0.95, 1.40, 0.00, 0.45];
+
+  function updatePendulumFigure(phase, tElapsed) {
+    resetEffects();
+    effectElapsed = tElapsed;
+    if (phase === 'grapple') {
+      const ropeStart = TRAP_CUTSCENE_TIMING.PENDULUM_ROPE_START;
+      const breath = Math.sin(tElapsed * 4.2) * 0.015;
+      for (let i = 0; i < ragdoll.jointCount; i++) {
+        const g = PENDULUM_GRAPPLE_JOINTS[i];
+        ragdoll.x[i] = g[0];
+        ragdoll.y[i] = g[1] + (i === 2 || i === 3 ? breath : 0);
+        ragdoll.z[i] = g[2];
+      }
+      for (let r = 0; r < 4; r++) {
+        const landAt = ropeStart + GRAPPLE_SHOOT_OFFSETS[r] + 0.35;
+        if (tElapsed >= landAt) {
+          const post = tElapsed - landAt;
+          const jerk = Math.exp(-post * 5.0) * Math.sin(post * 32) * 0.09;
+          const side = (r & 1) ? 1 : -1;
+          const dirZ = r < 2 ? -1 : 1;
+          const [midIdx, tipIdx] = GRAPPLE_LIMB_INDICES[r];
+          ragdoll.x[tipIdx] += side * jerk * 0.7;
+          ragdoll.z[tipIdx] += dirZ * jerk;
+          ragdoll.x[midIdx] += side * jerk * 0.35;
+          ragdoll.z[midIdx] += dirZ * jerk * 0.45;
+        }
+      }
+      severed = false;
+      syncMeshes();
+      return;
+    }
+
+    const hoistDur = TRAP_CUTSCENE_TIMING.PENDULUM_SUSPEND_END - TRAP_CUTSCENE_TIMING.PENDULUM_CUT_AT;
+    const bisectLocal = TRAP_CUTSCENE_TIMING.PENDULUM_BISECT_AT - TRAP_CUTSCENE_TIMING.PENDULUM_CUT_AT;
+    const t = phase === 'fallen' && tElapsed < bisectLocal
+      ? bisectLocal + Math.max(1.2, tElapsed)
+      : tElapsed;
+
+    if (t < hoistDur) {
+      const hoistT = smooth01(t / hoistDur);
+      for (let i = 0; i < ragdoll.jointCount; i++) {
+        const s = PENDULUM_GRAPPLE_JOINTS[i];
+        const h = PENDULUM_HORIZ_JOINTS[i];
+        ragdoll.x[i] = lerp(s[0], h[0], hoistT);
+        ragdoll.y[i] = lerp(s[1], h[1], hoistT);
+        ragdoll.z[i] = lerp(s[2], h[2], hoistT);
+      }
+      severed = false;
+      syncMeshes();
+      return;
+    }
+
+    if (t < bisectLocal) {
+      const strain = clamp01((t - hoistDur) / Math.max(0.1, bisectLocal - hoistDur));
+      const quiver = Math.sin(t * 28) * 0.025 * strain;
+      for (let i = 0; i < ragdoll.jointCount; i++) {
+        const h = PENDULUM_HORIZ_JOINTS[i];
+        ragdoll.x[i] = h[0] + (i < 10 ? quiver : -quiver * 0.6);
+        ragdoll.y[i] = h[1] + Math.cos(t * 22 + i) * 0.015;
+        ragdoll.z[i] = h[2];
+      }
+      severed = false;
+      syncMeshes();
+      return;
+    }
+
+    const post = t - bisectLocal;
+    for (let i = 0; i < ragdoll.jointCount; i++) {
+      const h = PENDULUM_HORIZ_JOINTS[i];
+      ragdoll.x[i] = h[0];
+      ragdoll.y[i] = h[1];
+      ragdoll.z[i] = h[2];
+    }
+    syncMeshes();
+    severed = true;
+
+    const pullT = post < 0.48 ? smooth01(post / 0.24) : 1;
+    const pullZ = PENDULUM_SPLIT_PULL * pullT;
+    const dropT = post >= 0.48 ? smooth01((post - 0.48) / 0.55) : 0;
+    const bounce = post > 0.90 && post < 1.25
+      ? Math.sin(((post - 0.90) / 0.35) * Math.PI) * 0.14
+      : 0;
+    const currentY = lerp(PENDULUM_SUSPEND_Y, 0.30, dropT) + bounce;
+    const dropY = PENDULUM_SUSPEND_Y - currentY;
+
+    for (const seg of upperHalfSegs) {
+      seg.position.y -= dropY;
+      seg.position.z -= pullZ;
+    }
+    for (const seg of lowerHalfSegs) {
+      seg.position.y -= dropY;
+      seg.position.z += pullZ;
+    }
+  }
+
+  const HOOK_LIMB_JOINTS = [
+    [11, -1, 0], // 0: lKnee
+    [14, 1, 0],  // 1: rKnee
+    [6, -1, 0],  // 2: lHand
+    [9, 1, 0],   // 3: rHand
+    [5, -1, 0],  // 4: lElbow
+    [8, 1, 0],   // 5: rElbow
+    [4, 0, 1],   // 6: lShoulder
+    [7, 0, 1],   // 7: rShoulder
+    [2, 0, 1],   // 8: chest
+    [3, 0, 1]    // 9: head
+  ];
+
+  function updateChainHooksFigure(phase, tElapsed, worldX, worldZ, worldYaw) {
+    bodyFirePoints.visible = false;
+    bodySmokePoints.visible = false;
+    bodySmokeMat.color.set('#2b2726');
+    bodyFireLight.visible = false;
+    meltPuddle.visible = false;
+    bodySteamPoints.visible = false;
+    bodyArcPoints.visible = false;
+
+    const t = phase === 'fallen' && tElapsed < 1.35 ? 1.35 + Math.max(0.4, tElapsed) : tElapsed;
+    if (phase === 'grapple' || t < 1.35) {
+      severed = false;
+      for (let i = 0; i < ragdoll.jointCount; i++) {
+        const g = HOOK_GRAPPLE_JOINTS[i];
+        ragdoll.x[i] = g[0];
+        ragdoll.y[i] = g[1];
+        ragdoll.z[i] = g[2];
+      }
+      if (phase === 'grapple') {
+        const volleyStart = TRAP_CUTSCENE_TIMING.HOOK_VOLLEY_START;
+        for (let r = 0; r < 10; r++) {
+          const landAt = volleyStart + r * 0.33 + 0.26;
+          if (tElapsed >= landAt) {
+            const post = tElapsed - landAt;
+            const jerk = Math.exp(-post * 5.2) * Math.sin(post * 34) * 0.085;
+            const [jIdx, sx, sz] = HOOK_LIMB_JOINTS[r];
+            ragdoll.x[jIdx] += sx * jerk;
+            ragdoll.z[jIdx] += sz * jerk + 0.02 * (r < 6 ? 1 : 0);
+          }
+        }
+      } else {
+        const strain = clamp01(t / 1.35);
+        const tremor = Math.sin(t * 36) * 0.022 * strain;
+        for (let i = 0; i < ragdoll.jointCount; i++) {
+          if (i !== 0 && i !== 12 && i !== 15) {
+            ragdoll.x[i] += (i & 1 ? 1 : -1) * tremor;
+            ragdoll.z[i] += Math.cos(t * 28 + i) * 0.014 * strain;
+          }
+        }
+      }
+      syncMeshes();
+      return;
+    }
+
+    if (!severed) {
+      for (let i = 0; i < ragdoll.jointCount; i++) {
+        const g = HOOK_GRAPPLE_JOINTS[i];
+        ragdoll.x[i] = g[0];
+        ragdoll.y[i] = g[1];
+        ragdoll.z[i] = g[2];
+      }
+      syncMeshes();
+    }
+    stepSeveredPieces(t, worldX, worldZ, worldYaw, 1.35, 1.35, 1.15);
+  }
+
+  const VORTEX_IMPALE_JOINTS = [11, 14, 6, 9, 0, 1, 4, 7, 2, 3];
+
+  function updateVortexGrapple(tElapsed) {
+    resetEffects();
+    effectElapsed = tElapsed;
+    severed = false;
+    const sway = Math.sin(tElapsed * 14) * 0.035;
+    for (let i = 0; i < ragdoll.jointCount; i++) {
+      const g = VORTEX_GRAPPLE_JOINTS[i];
+      const upperScale = i <= 9 && i !== 0 ? 1.0 : 0.25;
+      ragdoll.x[i] = g[0] + sway * upperScale;
+      ragdoll.y[i] = g[1] + Math.cos(tElapsed * 11 + i) * 0.015 * upperScale;
+      ragdoll.z[i] = g[2];
+    }
+    for (let r = 0; r < VORTEX_IMPALE_TIMES.length; r++) {
+      const hitAt = VORTEX_IMPALE_TIMES[r];
+      if (tElapsed >= hitAt) {
+        const post = tElapsed - hitAt;
+        const recoil = Math.exp(-post * 6.0) * Math.sin(post * 36) * 0.095;
+        const jIdx = VORTEX_IMPALE_JOINTS[r];
+        ragdoll.x[jIdx] += (r & 1 ? 1 : -1) * recoil;
+        ragdoll.z[jIdx] -= Math.abs(recoil) * 0.7;
+      }
+    }
+    syncMeshes();
+  }
+
+  function setStandingPose() {
+    for (let i = 0; i < RAGDOLL_JOINTS.length; i++) {
+      const [jx, jy, jz] = RAGDOLL_JOINTS[i].pos;
+      ragdoll.x[i] = jx;
+      ragdoll.y[i] = jy;
+      ragdoll.z[i] = jz;
+    }
+  }
+
+  function setPose(phase, elapsed = 0, trapType = 'ferrofluid-orb', dtSec = null, worldX = 0, worldZ = 0, worldYaw = 0) {
     if (phase === 'alert') {
       resetPose();
       return;
@@ -886,6 +1443,52 @@ export function createFallenFigure(T) {
       launchedTrap = trapType;
       lastSteppedElapsed = 0;
       resetEffects();
+    }
+    if (trapType === 'pendulum-scythes' || trapType === 'chain-hooks' || (trapType === 'shrapnel-vortex' && phase === 'grapple')) {
+      if (typeof dtSec === 'number' && Number.isFinite(dtSec)) {
+        const clamped = Math.min(0.05, Math.max(0, dtSec));
+        effectElapsed += clamped;
+      } else {
+        effectElapsed = Math.max(0, elapsed);
+        lastSteppedElapsed = effectElapsed;
+      }
+      if (trapType === 'pendulum-scythes') updatePendulumFigure(phase, effectElapsed);
+      else if (trapType === 'chain-hooks') updateChainHooksFigure(phase, effectElapsed, worldX, worldZ, worldYaw);
+      else {
+        vortexGrappled = true;
+        updateVortexGrapple(effectElapsed);
+      }
+      return;
+    }
+    if (trapType === 'shrapnel-vortex' && phase !== 'grapple' && vortexGrappled) {
+      vortexGrappled = false;
+      ragdoll.launch('shrapnel-vortex');
+      lastSteppedElapsed = 0;
+    }
+    if (trapType === 'ferrofluid-orb' && phase === 'impact') {
+      ferroImpaled = true;
+      if (typeof dtSec === 'number' && Number.isFinite(dtSec)) {
+        effectElapsed += Math.min(0.05, Math.max(0, dtSec));
+      } else {
+        effectElapsed = Math.max(0, elapsed);
+        lastSteppedElapsed = effectElapsed;
+      }
+      setStandingPose();
+      if (effectElapsed >= 0.05) {
+        const amp = Math.min(0.032, (effectElapsed - 0.05) * 0.04);
+        for (let i = 1; i <= 9; i++) {
+          ragdoll.x[i] += Math.sin(effectElapsed * 24 + i * 1.1) * amp;
+          ragdoll.z[i] += Math.cos(effectElapsed * 19 + i * 0.9) * amp * 0.7;
+        }
+      }
+      syncMeshes();
+      updateBodyTrapEffects('ferrofluid-orb', effectElapsed, worldX, worldZ, worldYaw, phase);
+      return;
+    }
+    if (trapType === 'ferrofluid-orb' && phase === 'fallen' && ferroImpaled) {
+      ferroImpaled = false;
+      ragdoll.launch('ferrofluid-orb');
+      lastSteppedElapsed = 0;
     }
     if (typeof dtSec === 'number' && Number.isFinite(dtSec)) {
       const clamped = Math.min(0.05, Math.max(0, dtSec));
@@ -903,7 +1506,7 @@ export function createFallenFigure(T) {
       lastSteppedElapsed = targetElapsed;
     }
     if (!severed) syncMeshes();
-    updateBodyTrapEffects(trapType, effectElapsed, worldX, worldZ, worldYaw);
+    updateBodyTrapEffects(trapType, effectElapsed, worldX, worldZ, worldYaw, phase);
   }
 
   function getFocusLocal(out) {
@@ -919,11 +1522,14 @@ export function createFallenFigure(T) {
     return {
       burnProgress,
       meltProgress,
+      jamProgress,
       freezeProgress,
       shockIntensity,
       severed,
       fireVisible: bodyFirePoints.visible,
-      meltVisible: meltPuddle.visible
+      meltVisible: meltPuddle.visible,
+      skeletonVisible: boneGroups[0]?.visible ?? false,
+      headExploded: !headSeg.visible && neckStump.visible
     };
   }
 
@@ -936,6 +1542,7 @@ export function createFallenFigure(T) {
   };
   group.userData.setPose = setPose;
   group.userData.resetPose = resetPose;
+  group.userData.setHeadVisible = setHeadVisible;
   group.userData.getFocusLocal = getFocusLocal;
   group.userData.getEffectState = getEffectState;
 

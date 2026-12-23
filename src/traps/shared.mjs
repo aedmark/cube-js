@@ -1,6 +1,13 @@
 import { INTERIOR_SIZE_FEET } from '../lattice.mjs';
 
 export const HALF = INTERIOR_SIZE_FEET / 2;
+export const FLOOR_HATCH_HALF = 2.38;
+export const FLOOR_HATCH_TOP = -HALF + 0.26;
+
+export function chamberFloorY(x = 0, z = 0, pad = 0.02) {
+  const onHatch = Math.abs(x) <= FLOOR_HATCH_HALF && Math.abs(z) <= FLOOR_HATCH_HALF;
+  return (onHatch ? FLOOR_HATCH_TOP : -HALF + 0.03) + pad;
+}
 
 export const TRAP_CUTSCENE_TIMING = Object.freeze({
   TELEGRAPH_END: 2.15,
@@ -8,16 +15,73 @@ export const TRAP_CUTSCENE_TIMING = Object.freeze({
   OVERLAY_AT: 7.40,
   SPIKE_RETRACT_START: 5.45,
   SPIKE_RETRACT_DURATION: 4.2,
-  FERRO_RETRACT_START: 6.00,
-  FERRO_RETRACT_DURATION: 6.2,
+  FERRO_CUT_AT: 3.85,
+  FERRO_BLOOM_AT: 4.15,
+  FERRO_RETRACT_START: 7.60,
+  FERRO_RETRACT_DURATION: 0.68,
+  FERRO_OVERLAY_AT: 9.80,
   PRESS_RETRACT_START: 6.20,
   HOOK_VOLLEY_START: 1.55,
   HOOK_CUT_AT: 5.25,
   HOOK_TEAR_AT: 6.60,
   HOOK_OVERLAY_AT: 9.20,
   HOOK_RETRACT_START: 8.40,
-  HOOK_RETRACT_DURATION: 4.2
+  HOOK_RETRACT_DURATION: 4.2,
+  PENDULUM_ROPE_START: 0.55,
+  PENDULUM_CUT_AT: 3.15,
+  PENDULUM_SUSPEND_END: 4.45,
+  PENDULUM_BISECT_AT: 7.35,
+  PENDULUM_OVERLAY_AT: 9.55,
+  VORTEX_CUT_AT: 3.65,
+  VORTEX_IMPACT_END: 5.50,
+  VORTEX_OVERLAY_AT: 8.20,
+  LOOM_SWING_AT: 0.80,
+  LOOM_CUT_AT: 1.00,
+  LOOM_FOLD_START: 1.70,
+  LOOM_COLLAPSE_AT: 3.40,
+  LOOM_IMPACT_END: 5.20,
+  LOOM_OVERLAY_AT: 7.40,
+  LASER_PASS1_END: 1.25,
+  LASER_PASS2_START: 1.35,
+  LASER_PASS2_END: 2.55,
+  LASER_COLLAPSE_AT: 3.15,
+  LASER_OVERLAY_AT: 7.80,
+  SONIC_EXPLODE_AT: 1.05,
+  SONIC_RAGDOLL_AT: 1.48
 });
+
+export const VORTEX_IMPALE_TIMES = Object.freeze([1.15, 1.38, 1.60, 1.82, 2.05, 2.28, 2.52, 2.75, 2.98, 3.22]);
+export const LOOM_STAGE_Z = 1.75;
+export const FERRO_STAGE_Z = 2.25;
+
+export function computeFerroHoverY(elapsed) {
+  const bloomAt = TRAP_CUTSCENE_TIMING.FERRO_BLOOM_AT;
+  const retStart = TRAP_CUTSCENE_TIMING.FERRO_RETRACT_START;
+  const retDur = TRAP_CUTSCENE_TIMING.FERRO_RETRACT_DURATION;
+  if (elapsed < bloomAt) {
+    return lerp(2.65, 0.35, smooth01(elapsed / 3.15));
+  }
+  if (elapsed < retStart) {
+    return 0.20 + Math.sin(elapsed * 14) * 0.04;
+  }
+  const retT = clamp01((elapsed - retStart) / (retDur + 0.25));
+  return lerp(0.20, 0.35, smooth01(retT));
+}
+
+export const PENDULUM_SUSPEND_Y = 2.65;
+export const PENDULUM_SPLIT_PULL = 0.85;
+export const PENDULUM_LIMB_STANDING = Object.freeze([
+  Object.freeze([-0.58, 4.30, 1.15]),
+  Object.freeze([0.58, 4.30, 1.15]),
+  Object.freeze([-0.34, 0.28, 0.55]),
+  Object.freeze([0.34, 0.28, 0.55])
+]);
+export const PENDULUM_LIMB_HORIZONTAL = Object.freeze([
+  Object.freeze([-1.45, PENDULUM_SUSPEND_Y, -2.48]),
+  Object.freeze([1.45, PENDULUM_SUSPEND_Y, -2.48]),
+  Object.freeze([-0.98, PENDULUM_SUSPEND_Y, 2.80]),
+  Object.freeze([0.98, PENDULUM_SUSPEND_Y, 2.80])
+]);
 
 export function clamp01(v) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -156,6 +220,178 @@ export function makeDropletSpriteMap(T) {
   ctx.bezierCurveTo(14, 44, 18, 26, 32, 8);
   ctx.fill();
   return new T.CanvasTexture(c);
+}
+
+export function makeBloodSplatterMap(T) {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  let s = 0x9e3779b9;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 0xffffffff;
+  };
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const core = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.42);
+  core.addColorStop(0, 'rgba(138, 10, 16, 0.98)');
+  core.addColorStop(0.52, 'rgba(110, 8, 14, 0.92)');
+  core.addColorStop(0.82, 'rgba(72, 4, 8, 0.65)');
+  core.addColorStop(1, 'rgba(48, 2, 4, 0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.40, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < 22; i++) {
+    const a = rand() * Math.PI * 2;
+    const dist = (0.14 + rand() * 0.24) * size;
+    const r = (0.04 + rand() * 0.11) * size;
+    const bx = cx + Math.cos(a) * dist;
+    const by = cy + Math.sin(a) * dist;
+    const grad = ctx.createRadialGradient(bx, by, 2, bx, by, r);
+    grad.addColorStop(0, 'rgba(128, 10, 15, 0.92)');
+    grad.addColorStop(0.75, 'rgba(84, 5, 10, 0.72)');
+    grad.addColorStop(1, 'rgba(54, 2, 6, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (let i = 0; i < 28; i++) {
+    const a = rand() * Math.PI * 2;
+    const len = (0.24 + rand() * 0.24) * size;
+    const w = 1.5 + rand() * 4.5;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(145, 12, 18, 0.86)' : 'rgba(92, 6, 11, 0.76)';
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * size * 0.12, cy + Math.sin(a) * size * 0.12);
+    ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+    ctx.stroke();
+
+    if (rand() > 0.35) {
+      const dropD = len + 6 + rand() * 14;
+      const dropR = 1.5 + rand() * 4.2;
+      ctx.fillStyle = 'rgba(132, 10, 16, 0.88)';
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * dropD, cy + Math.sin(a) * dropD, dropR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  return new T.CanvasTexture(c);
+}
+
+export function createBloodPool(T, { bloodMap = null, outerRadius = 2.8, hatchRadius = 2.15, color = '#6e080e' } = {}) {
+  const group = new T.Group();
+  const mat = new T.MeshBasicMaterial({
+    color,
+    map: bloodMap || null,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+
+  const hatchDisc = new T.Mesh(new T.CircleGeometry(hatchRadius, 24), mat);
+  hatchDisc.rotation.x = -Math.PI / 2;
+  hatchDisc.position.set(0, FLOOR_HATCH_TOP, 0);
+  group.add(hatchDisc);
+
+  const outerDisc = new T.Mesh(new T.CircleGeometry(outerRadius, 24), mat);
+  outerDisc.rotation.x = -Math.PI / 2;
+  outerDisc.rotation.z = 1.1;
+  outerDisc.position.set(0, -HALF + 0.035, 0);
+  group.add(outerDisc);
+
+  function setProgress(opacity, scale = 1, x = 0, z = 0) {
+    mat.opacity = opacity;
+    const s = Math.max(0.05, scale);
+    const vis = opacity > 0.005;
+    group.visible = vis;
+    hatchDisc.visible = vis && Math.abs(x) <= FLOOR_HATCH_HALF && Math.abs(z) <= FLOOR_HATCH_HALF;
+    hatchDisc.position.set(x, FLOOR_HATCH_TOP, z);
+    hatchDisc.scale.setScalar(s);
+    outerDisc.position.set(x, -HALF + 0.035, z);
+    outerDisc.scale.setScalar(s);
+  }
+
+  function reset() {
+    setProgress(0, 0.25, 0, 0);
+  }
+
+  reset();
+  return { group, mat, setProgress, reset };
+}
+
+export function createWallBloodSplatters(T, { bloodMap = null, count = 14, seed = 0x51a7, walls = ['+x', '-x', '+z', '-z'] } = {}) {
+  const group = new T.Group();
+  group.visible = false;
+  const mat = new T.MeshBasicMaterial({
+    color: '#8e0a12',
+    map: bloodMap || null,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+
+  let s = seed >>> 0;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 0xffffffff;
+  };
+
+  for (let i = 0; i < count; i++) {
+    const w = walls[i % walls.length];
+    const u = lerp(-HALF + 1.1, HALF - 1.1, rand());
+    const v = lerp(-HALF + 1.4, -HALF + 6.8, rand());
+    const onCenterHatch = Math.abs(u) <= 2.4 && Math.abs(v) <= 2.4;
+    const inset = onCenterHatch ? (HALF - 0.265) : (HALF - 0.06);
+    const sz = lerp(1.5, 3.2, rand());
+
+    const holder = new T.Group();
+    if (w === '+x') {
+      holder.position.set(inset, v, u);
+      holder.rotation.y = -Math.PI / 2;
+    } else if (w === '-x') {
+      holder.position.set(-inset, v, u);
+      holder.rotation.y = Math.PI / 2;
+    } else if (w === '+z') {
+      holder.position.set(u, v, inset);
+      holder.rotation.y = Math.PI;
+    } else {
+      holder.position.set(u, v, -inset);
+      holder.rotation.y = 0;
+    }
+
+    const quad = new T.Mesh(new T.PlaneGeometry(sz, sz), mat);
+    quad.rotation.z = rand() * Math.PI * 2;
+    holder.add(quad);
+    group.add(holder);
+  }
+
+  function setOpacity(opacity) {
+    mat.opacity = clamp01(opacity);
+    group.visible = mat.opacity > 0.005;
+  }
+
+  function reset() {
+    setOpacity(0);
+  }
+
+  return { group, mat, setOpacity, reset };
 }
 
 export function createThrownBoot(T) {

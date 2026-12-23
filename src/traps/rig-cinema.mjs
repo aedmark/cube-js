@@ -1,7 +1,14 @@
-import { HALF, clamp01, lerp, smooth01 } from './shared.mjs';
+import {
+  HALF,
+  chamberFloorY,
+  clamp01,
+  createBloodPool,
+  lerp,
+  smooth01
+} from './shared.mjs';
 
 export function createCinemaTraps(T, { root, trapLight, maps }) {
-  const { puffMap, dropletSpriteMap } = maps ?? {};
+  const { puffMap, dropletSpriteMap, bloodSplatterMap } = maps ?? {};
 
   let lcg = 0x73c91a45;
   const nextRand = () => {
@@ -163,16 +170,13 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
     });
   }
 
-  const puddleMat = new T.MeshBasicMaterial({
-    color: '#520609',
-    transparent: true,
-    opacity: 0,
-    depthWrite: false
+  const spherePuddle = createBloodPool(T, {
+    bloodMap: bloodSplatterMap,
+    outerRadius: 2.2,
+    hatchRadius: 2.0,
+    color: '#6e080e'
   });
-  const spherePuddle = new T.Mesh(new T.CircleGeometry(2.1, 18), puddleMat);
-  spherePuddle.rotation.x = -Math.PI / 2;
-  spherePuddle.position.set(0, -HALF + 0.022, 0);
-  sphereGroup.add(spherePuddle);
+  sphereGroup.add(spherePuddle.group);
 
   root.add(sphereGroup);
 
@@ -489,16 +493,13 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
     });
   }
 
-  const dartPuddleMat = new T.MeshBasicMaterial({
-    color: '#5c0508',
-    transparent: true,
-    opacity: 0,
-    depthWrite: false
+  const dartPuddle = createBloodPool(T, {
+    bloodMap: bloodSplatterMap,
+    outerRadius: 3.6,
+    hatchRadius: 2.18,
+    color: '#72080d'
   });
-  const dartPuddle = new T.Mesh(new T.CircleGeometry(3.6, 20), dartPuddleMat);
-  dartPuddle.rotation.x = -Math.PI / 2;
-  dartPuddle.position.set(0, -HALF + 0.024, 0);
-  dartGroup.add(dartPuddle);
+  dartGroup.add(dartPuddle.group);
 
   root.add(dartGroup);
 
@@ -528,8 +529,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
     prongR.position.set(0.14, 0, 0.42);
     drillBit.position.set(0, 0, 0.34);
     sphereSprayMat.opacity = 0;
-    puddleMat.opacity = 0;
-    spherePuddle.position.set(0, -HALF + 0.022, 0);
+    spherePuddle.reset();
 
     gammaGroup.visible = false;
     gammaDose = 0;
@@ -571,9 +571,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
     dartMesh.visible = true;
     dartMesh.position.set(0, -HALF + 4.4, -HALF + 0.2);
     dartSplatMat.opacity = 0;
-    dartPuddleMat.opacity = 0;
-    dartPuddle.position.set(0, -HALF + 0.024, 0);
-    dartPuddle.scale.setScalar(1);
+    dartPuddle.reset();
   }
 
   function setTargetPose(type, x, z, yaw = 0) {
@@ -581,7 +579,6 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
       sphereTargetX = Math.max(-HALF + 2.2, Math.min(HALF - 2.2, Number.isFinite(x) ? x : 0));
       sphereTargetZ = Math.max(-HALF + 2.2, Math.min(HALF - 2.2, Number.isFinite(z) ? z : 0));
       sphereTargetYaw = Number.isFinite(yaw) ? yaw : 0;
-      spherePuddle.position.set(sphereTargetX, -HALF + 0.022, sphereTargetZ);
       return;
     }
     if (type === 'sentry-turrets') {
@@ -592,7 +589,6 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
     if (type === 'hemorrhage-dart') {
       dartTargetX = Math.max(-HALF + 2.2, Math.min(HALF - 2.2, Number.isFinite(x) ? x : 0));
       dartTargetZ = Math.max(-HALF + 2.2, Math.min(HALF - 2.2, Number.isFinite(z) ? z : 0));
-      dartPuddle.position.set(dartTargetX, -HALF + 0.024, dartTargetZ);
     }
   }
 
@@ -603,7 +599,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
     }
     if (type === 'sentinel-sphere') {
       sphereGroup.visible = true;
-      spherePuddle.position.set(sphereTargetX, -HALF + 0.022, sphereTargetZ);
+      spherePuddle.reset();
       return true;
     }
     if (type === 'gamma-pulse') {
@@ -620,7 +616,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
     }
     if (type === 'hemorrhage-dart') {
       dartGroup.visible = true;
-      dartPuddle.position.set(dartTargetX, -HALF + 0.024, dartTargetZ);
+      dartPuddle.reset();
       return true;
     }
     return false;
@@ -693,7 +689,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
         prongR.position.z = 0.30;
         drillBit.position.z = 0.18;
         sphereSprayMat.opacity = 0;
-        puddleMat.opacity = 0;
+        spherePuddle.reset();
         trapLight.color.set('#cce6ff');
         trapLight.position.set(ox, oy, oz);
         trapLight.intensity = 2.4;
@@ -725,7 +721,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
           drillBit.position.z = 0.48;
           drillBit.rotation.y = elapsed * 42;
           sphereSprayMat.opacity = 0.88 * sphereSprayIntensity;
-          puddleMat.opacity = 0.72 * sphereSprayIntensity;
+          spherePuddle.setProgress(0.72 * sphereSprayIntensity, 0.35 + 0.65 * sphereSprayIntensity, sphereTargetX, sphereTargetZ);
           trapLight.color.set('#ff1c24');
           trapLight.position.set(headX, headY + 0.3, headZ);
           trapLight.intensity = 3.8 + 2.4 * Math.sin(elapsed * 26);
@@ -736,12 +732,12 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
             const p = sphereSpraySeeds[i];
             const frac = ((elapsed * p.speed * 0.45 + p.phase) % 1.0);
             const jetDist = frac * 4.2;
-            const px = nozX - fwdX * jetDist + p.spreadX * frac * 1.4;
-            const pz = nozZ - fwdZ * jetDist + p.spreadX * frac * 1.4;
+            const px = Math.max(-bound, Math.min(bound, nozX - fwdX * jetDist + p.spreadX * frac * 1.4));
+            const pz = Math.max(-bound, Math.min(bound, nozZ - fwdZ * jetDist + p.spreadX * frac * 1.4));
             const py = headY + p.spreadY * frac * 1.8 - 4.8 * frac * frac;
-            sphereSprayPos[i * 3] = Math.max(-bound, Math.min(bound, px));
-            sphereSprayPos[i * 3 + 1] = Math.max(-HALF + 0.05, Math.min(HALF - 0.3, py));
-            sphereSprayPos[i * 3 + 2] = Math.max(-bound, Math.min(bound, pz));
+            sphereSprayPos[i * 3] = px;
+            sphereSprayPos[i * 3 + 1] = Math.max(chamberFloorY(px, pz, 0.03), Math.min(HALF - 0.3, py));
+            sphereSprayPos[i * 3 + 2] = pz;
           }
           sphereSprayAttr.needsUpdate = true;
         }
@@ -757,7 +753,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
         orbGroup.rotation.set(0, -orbAng, 0);
         drillBit.rotation.y = elapsed * 14;
         sphereSprayMat.opacity = 0.88 * sphereSprayIntensity;
-        puddleMat.opacity = 0.72;
+        spherePuddle.setProgress(0.72, 1.0, sphereTargetX, sphereTargetZ);
         trapLight.color.set('#b8d6f0');
         trapLight.position.set(ox, oy, oz);
         trapLight.intensity = Math.max(0.35, 2.2 * Math.exp(-aft * 0.65));
@@ -987,7 +983,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
         dartMesh.position.set(lerp(0, dartTargetX, flyT), lerp(-HALF + 4.4, strikeY, flyT), lerp(portZ, dartTargetZ - 0.28, flyT));
         dartMesh.lookAt(dartTargetX, strikeY, dartTargetZ + 1);
         dartSplatMat.opacity = 0;
-        dartPuddleMat.opacity = 0;
+        dartPuddle.reset();
         trapLight.color.set('#d8222a');
         trapLight.position.set(dartTargetX, strikeY, dartTargetZ);
         trapLight.intensity = 1.6 + 2.0 * (elapsed / telEnd);
@@ -1003,7 +999,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
             dartTargetZ - 0.28
           );
           dartSplatMat.opacity = 0;
-          dartPuddleMat.opacity = 0;
+          dartPuddle.reset();
           trapLight.color.set('#e81a24');
           trapLight.position.set(dartTargetX, strikeY, dartTargetZ);
           trapLight.intensity = 2.6 + 3.8 * dartBloat;
@@ -1014,16 +1010,17 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
           const burstElapsed = t - 1.05;
           const burstT = smooth01(burstElapsed / 0.85);
           dartSplatMat.opacity = 0.92 * (1 - burstT * 0.35);
-          dartPuddleMat.opacity = 0.78;
-          dartPuddle.scale.setScalar(lerp(0.2, 1.0, burstT));
+          dartPuddle.setProgress(0.78, lerp(0.2, 1.0, burstT), dartTargetX, dartTargetZ);
           trapLight.color.set('#ff1c24');
           trapLight.position.set(dartTargetX, -HALF + 3.4, dartTargetZ);
           trapLight.intensity = 6.2 * Math.exp(-burstElapsed * 1.4) + 1.4;
           for (let i = 0; i < DART_SPLAT_COUNT; i++) {
             const p = dartSplatSeeds[i];
-            dartSplatPos[i * 3] = Math.max(-bound, Math.min(bound, dartTargetX + p.vx * burstElapsed));
-            dartSplatPos[i * 3 + 1] = Math.max(-HALF + 0.06, Math.min(HALF - 0.3, -HALF + 3.6 + p.vy * burstElapsed - 9.8 * burstElapsed * burstElapsed));
-            dartSplatPos[i * 3 + 2] = Math.max(-bound, Math.min(bound, dartTargetZ + p.vz * burstElapsed));
+            const dx = Math.max(-bound, Math.min(bound, dartTargetX + p.vx * burstElapsed));
+            const dz = Math.max(-bound, Math.min(bound, dartTargetZ + p.vz * burstElapsed));
+            dartSplatPos[i * 3] = dx;
+            dartSplatPos[i * 3 + 1] = Math.max(chamberFloorY(dx, dz, 0.03), Math.min(HALF - 0.3, -HALF + 3.6 + p.vy * burstElapsed - 9.8 * burstElapsed * burstElapsed));
+            dartSplatPos[i * 3 + 2] = dz;
           }
           dartSplatAttr.needsUpdate = true;
         }
@@ -1033,8 +1030,7 @@ export function createCinemaTraps(T, { root, trapLight, maps }) {
         dartBloat = 0;
         dartMesh.visible = false;
         dartSplatMat.opacity = Math.max(0, 0.55 * (1 - aft / 1.4));
-        dartPuddleMat.opacity = 0.78;
-        dartPuddle.scale.setScalar(1);
+        dartPuddle.setProgress(0.78, 1.0, dartTargetX, dartTargetZ);
         trapLight.color.set('#7a0c10');
         trapLight.position.set(dartTargetX, -HALF + 1.8, dartTargetZ);
         trapLight.intensity = Math.max(0.25, 2.0 * Math.exp(-aft * 0.9));

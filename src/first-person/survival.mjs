@@ -6,7 +6,7 @@ import { FILM_ROOM, SIDE, exitBridgeCoordinate, getExitMode, roomHazard, seededS
 import { DEATH_STAGE_BOUND, DUCT_ENTRY_ALONG, INTERIOR_HALF } from './movement.mjs';
 
 export const TRAP_NAMES = {
-  'razor-wire': 'Ferrofluid razor orb',
+  'ferrofluid-orb': 'Ferrofluid spike orb',
   'flamethrower': 'Flamethrower jets',
   'acid-spray': 'Acid spray nozzles',
   'spike-array': 'Retractable spike array',
@@ -22,7 +22,7 @@ export const TRAP_NAMES = {
   'needle-loom': 'Acoustic tension harp wires',
   'steam-autoclave': 'Superheated steam autoclave',
   'induction-furnace': 'Infrared induction kiln',
-  'floor-maw': 'Iris pit & counter-auger',
+  'floor-maw': 'Ceiling iris & counter-auger',
   'flood-chamber': 'Submersion flood lock',
   'sentinel-sphere': 'Silver sentinel drill sphere',
   'gamma-pulse': 'Cherenkov radiation purge',
@@ -150,9 +150,9 @@ export function computeFirstPersonTrapBeat(
     shakeAmp = 0.028 * s;
     bloom = 0.19 + 0.24 * s;
     vignette = 0.46 + 0.18 * s;
-  } else if (trapType === 'razor-wire') {
+  } else if (trapType === 'ferrofluid-orb') {
     offsetY = -0.10 * s;
-    pitch = originPitch + (0.18 - originPitch) * s;
+    pitch = originPitch + (0.78 - originPitch) * s;
     yaw = originYaw + 0.12 * s;
     roll = Math.sin(elapsed * 22) * 0.028 * s;
     shakeAmp = 0.018 * s;
@@ -208,11 +208,11 @@ export function computeFirstPersonTrapBeat(
     chromatic = 0.0016 + 0.0038 * s;
     vignette = 0.48 + 0.34 * s;
   } else if (trapType === 'floor-maw') {
-    offsetY = -0.52 * s;
-    pitch = originPitch + (-0.82 - originPitch) * s;
-    yaw = originYaw + Math.sin(elapsed * 4.2) * 0.28 * s;
-    roll = Math.sin(elapsed * 34) * 0.06 * s;
-    shakeAmp = 0.042 * s;
+    offsetY = 0.12 * s;
+    pitch = originPitch + (0.88 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 3.6) * 0.22 * s;
+    roll = Math.sin(elapsed * 34) * 0.05 * s;
+    shakeAmp = 0.036 * s;
     bloom = 0.22 + 0.30 * s;
     streak = 0.06 + 0.16 * s;
     chromatic = 0.0016 + 0.0040 * s;

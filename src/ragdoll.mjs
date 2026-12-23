@@ -1,9 +1,11 @@
 import { INTERIOR_SIZE_FEET } from './lattice.mjs';
+import { TRAP_CUTSCENE_TIMING } from './traps/shared.mjs';
 
 const INTERIOR_HALF = INTERIOR_SIZE_FEET / 2;
 const GRAVITY = -32.2;
 const SUBSTEP_DT = 1 / 120;
 const SOLVER_ITERATIONS = 8;
+const VORTEX_SPIN_END = Math.max(0.5, TRAP_CUTSCENE_TIMING.VORTEX_IMPACT_END - TRAP_CUTSCENE_TIMING.VORTEX_CUT_AT - 0.05);
 
 export const RAGDOLL_JOINTS = Object.freeze([
   { name: 'pelvis', pos: [0, 2.90, 0], mass: 2.4, radius: 0.32 },
@@ -145,16 +147,16 @@ export function createRagdollSkeleton() {
 
   function applyTrapImpulse(trapType) {
     // Ground feet briefly so collapse pivots realistically before sliding
-    if (trapType === 'razor-wire') {
-      addVel('head', 0.8, 0.3, 2.2);
-      addVel('chest', 0.5, -0.4, 2.4);
-      addVel('lShoulder', -0.4, -0.3, 2.0);
-      addVel('rShoulder', 0.9, -0.5, 2.2);
-      addVel('lHand', -1.8, 0.6, 2.8);
-      addVel('rHand', 1.6, 0.8, 2.6);
-      addVel('pelvis', 0.2, -0.8, 1.2);
-      addVel('lKnee', -0.3, 0, 1.4);
-      addVel('rKnee', 0.4, 0, 1.1);
+    if (trapType === 'ferrofluid-orb') {
+      addVel('head', 0.4, -0.6, -0.9);
+      addVel('chest', 0.2, -1.2, -0.8);
+      addVel('lShoulder', -0.4, -1.0, -0.5);
+      addVel('rShoulder', 0.5, -1.1, -0.6);
+      addVel('lHand', -0.9, -0.4, -0.3);
+      addVel('rHand', 0.8, -0.5, -0.4);
+      addVel('pelvis', 0.1, -1.8, 0.3);
+      addVel('lKnee', -0.2, -0.6, 0.9);
+      addVel('rKnee', 0.3, -0.6, 0.8);
     } else if (trapType === 'flamethrower') {
       addVel('chest', -1.2, 2.6, -6.4);
       addVel('spine', -1.0, 2.2, -5.8);
@@ -214,14 +216,19 @@ export function createRagdollSkeleton() {
       addVel('lKnee', -0.8, 1.2, 1.4);
       addVel('rKnee', 1.0, 1.4, 1.0);
     } else if (trapType === 'sonic-shatter') {
-      addVel('lHand', 1.8, 4.2, 0.8);
-      addVel('rHand', -1.8, 4.2, 0.8);
-      addVel('lElbow', 1.2, 3.2, 1.2);
-      addVel('rElbow', -1.2, 3.2, 1.2);
-      addVel('head', 0.2, -2.0, 2.4);
-      addVel('chest', 0.2, -2.4, 2.2);
-      addVel('spine', 0.1, -2.8, 1.8);
-      addVel('pelvis', 0, -3.2, 1.0);
+      // Headless body crumples lifelessly after the standing cranial burst
+      addVel('lHand', -2.0, -1.6, 0.8);
+      addVel('rHand', 2.0, -1.6, 0.8);
+      addVel('lElbow', -1.8, -1.4, 0.6);
+      addVel('rElbow', 1.8, -1.4, 0.6);
+      addVel('lShoulder', -1.0, -1.8, 0.4);
+      addVel('rShoulder', 1.0, -1.8, 0.4);
+      addVel('head', 0.1, -3.6, 1.4);
+      addVel('chest', 0.1, -3.4, 1.4);
+      addVel('spine', 0, -3.6, 1.0);
+      addVel('pelvis', 0, -3.8, 0.6);
+      addVel('lKnee', -0.4, -1.6, 0.8);
+      addVel('rKnee', 0.4, -1.6, 0.8);
     } else if (trapType === 'wall-press') {
       addVel('lShoulder', 3.4, -0.6, 0.4);
       addVel('lElbow', 3.8, -0.4, 0.6);
@@ -246,19 +253,21 @@ export function createRagdollSkeleton() {
       addVel('lKnee', -1.6, -1.2, 0.4);
       addVel('rKnee', -1.4, -1.2, -0.4);
     } else if (trapType === 'shrapnel-vortex') {
-      // Centrifugal tangential fling & upward vortex buffet
-      addVel('head', 2.2, 1.4, -1.8);
-      addVel('chest', 1.8, 1.2, 1.6);
-      addVel('spine', -1.6, 0.8, -1.4);
-      addVel('pelvis', -1.8, 0.6, 1.2);
-      addVel('lShoulder', 3.4, 2.2, 2.6);
-      addVel('lElbow', 4.2, 2.6, 3.0);
-      addVel('lHand', 4.6, 2.8, 3.4);
-      addVel('rShoulder', -3.4, 2.2, -2.6);
-      addVel('rElbow', -4.2, 2.6, -3.0);
-      addVel('rHand', -4.6, 2.8, -3.4);
-      addVel('lKnee', 1.4, 0.4, -1.6);
-      addVel('rKnee', -1.4, 0.4, 1.6);
+      // Strong updraft and tangential swirl fling the body aloft into the spinning glass funnel
+      addVel('pelvis', 4.6, 7.6, -2.4);
+      addVel('spine', 4.2, 8.0, -1.8);
+      addVel('chest', 3.6, 8.4, 2.2);
+      addVel('head', 2.8, 9.2, 3.0);
+      addVel('lShoulder', 4.8, 8.2, 3.2);
+      addVel('lElbow', 5.6, 8.8, 3.8);
+      addVel('lHand', 6.2, 9.4, 4.4);
+      addVel('rShoulder', -4.2, 7.8, -3.0);
+      addVel('rElbow', -5.0, 8.4, -3.6);
+      addVel('rHand', -5.6, 9.0, -4.2);
+      addVel('lKnee', 3.8, 6.8, -2.2);
+      addVel('rKnee', -3.6, 6.6, 2.4);
+      addVel('lFoot', 2.6, 6.2, -1.8);
+      addVel('rFoot', -2.6, 6.0, 1.8);
     } else if (trapType === 'hemorrhage-dart') {
       // Radial hyperbaric burst scatter after torso/limb inflation
       addVel('head', 0.4, 3.6, 0.8);
@@ -324,17 +333,17 @@ export function createRagdollSkeleton() {
       addVel('spine', 0, 1.4, 0);
       addVel('pelvis', 0, 1.2, 0);
     } else if (trapType === 'floor-maw') {
-      // Sudden feet-first drop into floor iris while arms flail upward
-      addVel('lHand', -0.9, 3.8, 0.8);
-      addVel('rHand', 0.9, 3.8, 0.8);
-      addVel('lElbow', -0.7, 2.8, 0.6);
-      addVel('rElbow', 0.7, 2.8, 0.6);
-      addVel('pelvis', 0, -4.4, 0);
-      addVel('spine', 0, -3.8, 0);
-      addVel('chest', 0.2, -3.0, 0.2);
-      addVel('head', 0.3, -2.4, 0.3);
-      addVel('lKnee', -0.4, -3.6, 0.2);
-      addVel('rKnee', 0.4, -3.6, -0.2);
+      // Counter-rotating ceiling auger drops down to shred standing explorer outward and down
+      addVel('lHand', -2.6, 1.4, 2.2);
+      addVel('rHand', 2.6, 1.4, -2.2);
+      addVel('lElbow', -2.2, 0.8, 1.8);
+      addVel('rElbow', 2.2, 0.8, -1.8);
+      addVel('pelvis', 0.4, -4.4, -0.4);
+      addVel('spine', -0.4, -4.0, 0.4);
+      addVel('chest', -1.2, -3.6, -0.8);
+      addVel('head', 1.4, -3.2, 0.9);
+      addVel('lKnee', -1.8, -2.8, 1.2);
+      addVel('rKnee', 1.8, -2.8, -1.2);
     } else if (trapType === 'induction-furnace') {
       // Convulsive heat-stroke collapse: limbs draw inward, torso buckles down
       addVel('lShoulder', 1.4, -1.2, 0.5);
@@ -359,7 +368,7 @@ export function createRagdollSkeleton() {
       addVel('pelvis', 0, -2.6, -0.7);
     } else if (trapType === 'needle-loom') {
       // Staggered horizontal micro-shear slump
-      addVel('head', 1.9, -0.4, 0.3);
+      addVel('head', 1.9, -1.2, 0.3);
       addVel('chest', 1.5, -0.9, 0.2);
       addVel('lShoulder', 1.4, -0.7, 0.4);
       addVel('rShoulder', 1.6, -0.8, -0.3);
@@ -398,12 +407,12 @@ export function createRagdollSkeleton() {
     }
   }
 
-  function launch(trapType = 'razor-wire') {
+  function launch(trapType = 'ferrofluid-orb') {
     reset();
     active = true;
     activeTrap = trapType;
-    if (trapType === 'razor-wire' || trapType === 'laser-grid' || trapType === 'cryo-vent' || trapType === 'chain-hooks' || trapType === 'pendulum-scythes' || trapType === 'needle-loom' || trapType === 'sentinel-sphere' || trapType === 'hemorrhage-dart') {
-      freezeRemaining = trapType === 'chain-hooks' ? 1.35 : trapType === 'hemorrhage-dart' ? 1.05 : trapType === 'sentinel-sphere' ? 0.72 : trapType === 'cryo-vent' ? 0.65 : trapType === 'laser-grid' ? 0.52 : trapType === 'needle-loom' ? 0.44 : trapType === 'pendulum-scythes' ? 0.38 : 0.36;
+    if (trapType === 'ferrofluid-orb' || trapType === 'laser-grid' || trapType === 'cryo-vent' || trapType === 'sonic-shatter' || trapType === 'chain-hooks' || trapType === 'pendulum-scythes' || trapType === 'needle-loom' || trapType === 'floor-maw' || trapType === 'steam-autoclave' || trapType === 'induction-furnace' || trapType === 'sentinel-sphere' || trapType === 'hemorrhage-dart') {
+      freezeRemaining = trapType === 'chain-hooks' ? 1.35 : trapType === 'needle-loom' ? 2.38 : trapType === 'hemorrhage-dart' ? 1.05 : trapType === 'induction-furnace' ? 0.75 : trapType === 'sentinel-sphere' ? 0.72 : trapType === 'steam-autoclave' ? 0.70 : trapType === 'cryo-vent' ? 0.65 : trapType === 'sonic-shatter' ? TRAP_CUTSCENE_TIMING.SONIC_RAGDOLL_AT : trapType === 'laser-grid' ? 0.52 : (trapType === 'pendulum-scythes' || trapType === 'floor-maw') ? 0.38 : trapType === 'ferrofluid-orb' ? 0.22 : 0.36;
       pendingTrap = trapType;
     } else {
       freezeRemaining = 0;
@@ -414,12 +423,18 @@ export function createRagdollSkeleton() {
 
   function stepSub(dt, originX, originZ, cosY, sinY) {
     const dt2 = dt * dt;
-    const damp = 0.992;
+    const vortexActive = activeTrap === 'shrapnel-vortex' && simTime < VORTEX_SPIN_END;
+    const vortexDropping = activeTrap === 'shrapnel-vortex' && simTime >= VORTEX_SPIN_END;
+    const damp = vortexActive ? 0.976 : vortexDropping ? 0.984 : 0.992;
     const g = activeTrap === 'gravity-well'
       ? (simTime < 1.05 ? -GRAVITY * 3.0 : GRAVITY * 1.45)
       : activeTrap === 'flood-chamber'
         ? (simTime < 0.85 ? -GRAVITY * 0.35 : GRAVITY * 1.15)
-        : GRAVITY;
+        : vortexActive
+          ? 0
+          : vortexDropping
+            ? GRAVITY * 2.05
+            : GRAVITY;
 
     for (let i = 0; i < n; i++) {
       const vx = (x[i] - px[i]) * damp;
@@ -431,11 +446,24 @@ export function createRagdollSkeleton() {
       x[i] += vx;
       y[i] += vy + g * dt2;
       z[i] += vz;
-      if (activeTrap === 'tesla-arc' && simTime < 1.25) {
+      if (vortexActive) {
+        const rx = x[i];
+        const rz = z[i];
+        const r = Math.hypot(rx, rz);
+        const dirX = r > 0.15 ? rx / r : Math.cos(simTime * 5.0 + i * 0.7);
+        const dirZ = r > 0.15 ? rz / r : Math.sin(simTime * 5.0 + i * 0.7);
+        const rTarget = 1.95 + 0.35 * Math.sin(simTime * 2.5 + i * 0.3);
+        const radialAcc = (rTarget - r) * 20.0;
+        const tangentialAcc = 34.0;
+        const targetY = 5.0 + Math.sin(simTime * 3.6 + i * 0.45) * 1.35;
+        const ay = (targetY - y[i]) * 26.0;
+        const tumble = Math.sin(simTime * 8.5 + i * 1.4) * 9.0;
+        x[i] += (dirX * radialAcc - dirZ * tangentialAcc + tumble * 0.45) * dt2;
+        y[i] += (ay + tumble) * dt2;
+        z[i] += (dirZ * radialAcc + dirX * tangentialAcc - tumble * 0.45) * dt2;
+      } else if (activeTrap === 'tesla-arc' && simTime < 1.25) {
         x[i] += Math.sin(simTime * 55 + i * 2.1) * 0.008;
         z[i] += Math.cos(simTime * 61 + i * 1.7) * 0.006;
-      } else if (activeTrap === 'sonic-shatter' && simTime < 0.75) {
-        x[i] += Math.sin(simTime * 72 + i) * 0.005;
       }
     }
 
@@ -533,13 +561,54 @@ export function createRagdollSkeleton() {
 
     if (freezeRemaining > 0) {
       freezeRemaining -= clampedDt;
-      // Subtle shock quiver during freeze (plus staggered hook-impact flinch for chain-hooks)
-      const shiver = Math.sin(simTime * 48) * 0.012;
-      const flinch = activeTrap === 'chain-hooks' ? Math.sin(simTime * 21) * 0.018 : 0;
-      x[JOINT_INDEX.head] = RAGDOLL_JOINTS[JOINT_INDEX.head].pos[0] + shiver + flinch;
-      x[JOINT_INDEX.chest] = RAGDOLL_JOINTS[JOINT_INDEX.chest].pos[0] - shiver * 0.6 + flinch * 0.5;
-      if (activeTrap === 'chain-hooks') {
-        z[JOINT_INDEX.chest] = RAGDOLL_JOINTS[JOINT_INDEX.chest].pos[2] + Math.cos(simTime * 19) * 0.014;
+      if (activeTrap === 'sonic-shatter') {
+        const explodeAt = TRAP_CUTSCENE_TIMING.SONIC_EXPLODE_AT;
+        const setFreezeJoint = (name, jx, jy, jz) => {
+          const idx = JOINT_INDEX[name];
+          x[idx] = jx;
+          y[idx] = jy;
+          z[idx] = jz;
+          px[idx] = jx;
+          py[idx] = jy;
+          pz[idx] = jz;
+        };
+        if (simTime < explodeAt) {
+          const u = Math.min(1, simTime / explodeAt);
+          const s = u * u * (3 - 2 * u);
+          const trem = (0.01 + 0.032 * s);
+          const jx = Math.sin(simTime * 62) * trem;
+          const jz = Math.cos(simTime * 54) * trem * 0.6;
+          setFreezeJoint('head', jx, 5.18, jz);
+          setFreezeJoint('chest', jx * 0.45, 4.30, jz * 0.4);
+          setFreezeJoint('spine', jx * 0.2, 3.55, 0);
+          setFreezeJoint('lShoulder', -0.64 + jx * 0.3, 4.38 + s * 0.06, 0.04);
+          setFreezeJoint('rShoulder', 0.64 + jx * 0.3, 4.38 + s * 0.06, 0.04);
+          setFreezeJoint('lElbow', -0.92 + jx * 0.5, 4.72 + s * 0.14, 0.36);
+          setFreezeJoint('rElbow', 0.92 + jx * 0.5, 4.72 + s * 0.14, 0.36);
+          setFreezeJoint('lHand', -0.42 + jx, 4.95 + Math.sin(simTime * 48) * trem * 0.5, 0.14 + jz);
+          setFreezeJoint('rHand', 0.42 + jx, 4.95 - Math.sin(simTime * 48) * trem * 0.5, 0.14 + jz);
+        } else {
+          const post = Math.min(1, (simTime - explodeAt) / Math.max(0.05, TRAP_CUTSCENE_TIMING.SONIC_RAGDOLL_AT - explodeAt));
+          const shock = post * post * (3 - 2 * post);
+          const sway = Math.sin(simTime * 36) * 0.025 * (1 - shock);
+          setFreezeJoint('chest', sway, 4.28 - shock * 0.12, -shock * 0.10);
+          setFreezeJoint('spine', sway * 0.5, 3.54 - shock * 0.06, -shock * 0.05);
+          setFreezeJoint('lShoulder', -0.66, 4.36 - shock * 0.12, -shock * 0.04);
+          setFreezeJoint('rShoulder', 0.66, 4.36 - shock * 0.12, -shock * 0.04);
+          setFreezeJoint('lElbow', -0.92 - shock * 0.14, 4.72 - shock * 0.36, 0.30 - shock * 0.10);
+          setFreezeJoint('rElbow', 0.92 + shock * 0.14, 4.72 - shock * 0.36, 0.30 - shock * 0.10);
+          setFreezeJoint('lHand', -0.42 - shock * 0.46, 4.95 - shock * 0.52, 0.14 + shock * 0.18);
+          setFreezeJoint('rHand', 0.42 + shock * 0.46, 4.95 - shock * 0.52, 0.14 + shock * 0.18);
+        }
+      } else {
+        // Subtle shock quiver during freeze (plus staggered hook-impact flinch for chain-hooks)
+        const shiver = Math.sin(simTime * 48) * 0.012;
+        const flinch = activeTrap === 'chain-hooks' ? Math.sin(simTime * 21) * 0.018 : 0;
+        x[JOINT_INDEX.head] = RAGDOLL_JOINTS[JOINT_INDEX.head].pos[0] + shiver + flinch;
+        x[JOINT_INDEX.chest] = RAGDOLL_JOINTS[JOINT_INDEX.chest].pos[0] - shiver * 0.6 + flinch * 0.5;
+        if (activeTrap === 'chain-hooks') {
+          z[JOINT_INDEX.chest] = RAGDOLL_JOINTS[JOINT_INDEX.chest].pos[2] + Math.cos(simTime * 19) * 0.014;
+        }
       }
       if (freezeRemaining <= 0 && pendingTrap) {
         const t = pendingTrap;

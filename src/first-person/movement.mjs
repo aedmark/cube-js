@@ -66,9 +66,10 @@ export const HATCH_QUIET_OPEN_DURATION_SEC = 1.95;
 export const HATCH_CLOSE_DURATION_SEC = 0.65;
 export const HATCH_QUIET_CLOSE_DURATION_SEC = 1.45;
 
-export function shouldHatchAlertAdjacentSoundTrap({ quiet = false, adjacentSensorType = null } = {}) {
+export function shouldHatchAlertAdjacentSoundTrap({ quiet = false, adjacentSensorType = null, doorBOpen = false } = {}) {
   return Boolean(
-    adjacentSensorType === 'sound'
+    doorBOpen
+    && adjacentSensorType === 'sound'
     && doesPlayerNoiseTriggerSoundTrap(computeHatchNoise({ quiet }))
   );
 }

@@ -1,4 +1,4 @@
-import { TRAP_CUTSCENE_TIMING } from './traps.mjs';
+import { TRAP_CUTSCENE_TIMING, VORTEX_IMPALE_TIMES } from './traps.mjs';
 
 export const ACOUSTIC_PRESETS = {
   overview: { decay: 0.18, predelay: 0.002, wet: 0.0, metallic: 0 },
@@ -177,11 +177,11 @@ export function createTerminalAudio() {
     ctx = new AudioCtx();
 
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -14;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 4;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.12;
+    compressor.threshold.value = -2;
+    compressor.knee.value = 2;
+    compressor.ratio.value = 12;
+    compressor.attack.value = 0.002;
+    compressor.release.value = 0.08;
     compressor.connect(ctx.destination);
 
     master = ctx.createGain();
@@ -200,9 +200,9 @@ export function createTerminalAudio() {
         const panner = ctx.createPanner();
         panner.panningModel = 'HRTF';
         panner.distanceModel = 'inverse';
-        panner.refDistance = 2.4;
-        panner.maxDistance = 42;
-        panner.rolloffFactor = 1.15;
+        panner.refDistance = 5.5;
+        panner.maxDistance = 48;
+        panner.rolloffFactor = 0.72;
         panner.connect(master);
         panner.connect(spatialReverbSend);
         pannerPool.push(panner);
@@ -443,7 +443,7 @@ export function createTerminalAudio() {
     const now = c.currentTime;
     master.gain.cancelScheduledValues(now);
     master.gain.setValueAtTime(master.gain.value, now);
-    master.gain.linearRampToValueAtTime(enabled ? 0.85 : 0, now + 0.16);
+    master.gain.linearRampToValueAtTime(enabled ? 1.15 : 0, now + 0.16);
     syncCreakSchedule();
     return enabled;
   }
@@ -534,8 +534,9 @@ export function createTerminalAudio() {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
     const attack = Math.min(0.004, duration * 0.2);
+    const boostedPeak = Math.min(1.1, peak * 1.45);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + attack);
+    gain.gain.linearRampToValueAtTime(boostedPeak, now + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     if (lowpassHz > 0) {
@@ -561,7 +562,7 @@ export function createTerminalAudio() {
     const buffer = c.createBuffer(1, len, c.sampleRate);
     const ch = buffer.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.36));
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.65));
     }
     const src = c.createBufferSource();
     src.buffer = buffer;
@@ -570,8 +571,9 @@ export function createTerminalAudio() {
     filter.frequency.value = freq;
     filter.Q.value = q;
     const gain = c.createGain();
+    const boostedPeak = Math.min(1.4, peak * 2.1);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.0015);
+    gain.gain.linearRampToValueAtTime(boostedPeak, now + 0.0015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     src.connect(filter);
     filter.connect(gain);
@@ -589,7 +591,7 @@ export function createTerminalAudio() {
     const buffer = c.createBuffer(1, len, c.sampleRate);
     const ch = buffer.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      const env = Math.sin(Math.PI * (i / Math.max(1, len - 1)));
+      const env = 0.35 + 0.65 * Math.sin(Math.PI * (i / Math.max(1, len - 1)));
       ch[i] = (Math.random() * 2 - 1) * env;
     }
     const src = c.createBufferSource();
@@ -602,8 +604,10 @@ export function createTerminalAudio() {
       filter.frequency.exponentialRampToValueAtTime(Math.max(20, endHz), now + dur);
     }
     const gain = c.createGain();
+    const boostedPeak = Math.min(1.5, peak * 2.3);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.015, dur * 0.25));
+    gain.gain.linearRampToValueAtTime(boostedPeak, now + Math.min(0.015, dur * 0.25));
+    gain.gain.setValueAtTime(boostedPeak, now + dur * 0.42);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     src.connect(filter);
     filter.connect(gain);
@@ -689,19 +693,21 @@ export function createTerminalAudio() {
     tone(440, 440, 0.14, 'sawtooth', 0.18, 0.20, 1100, true);
   }
 
-  function trapSequence(trapType = 'razor-wire', pos = null) {
+  function trapSequence(trapType = 'ferrofluid-orb', pos = null) {
     if (!ready()) return;
     withSpatialPosition(pos, () => {
       const hit = TRAP_CUTSCENE_TIMING.TELEGRAPH_END;
     // Stage 1 (0.00 - 1.32 s): rising tension chirps / magnetic hum before impact
-    if (trapType === 'razor-wire') {
-      tone(58, 155, Math.max(0.5, hit - 0.05), 'sawtooth', 0.07, 0.05, 440, true);
-      filteredNoiseSweep(Math.max(0.5, hit - 0.1), 240, 880, 3.2, 0.055, 0.08, true);
+    if (trapType === 'ferrofluid-orb') {
+      const bloomAt = TRAP_CUTSCENE_TIMING.FERRO_BLOOM_AT;
+      tone(58, 165, Math.max(0.5, bloomAt - 0.10), 'sawtooth', 0.075, 0.05, 480, true);
+      filteredNoiseSweep(Math.max(0.5, bloomAt - 0.15), 220, 940, 3.2, 0.06, 0.08, true);
       tone(1480, 1480, 0.05, 'sawtooth', 0.075, 0.0, 2200, true);
-      tone(1820, 1820, 0.06, 'sawtooth', 0.085, 0.36, 2400, true);
-      // Loud acoustic transient triggers the ferrofluid burst
-      noiseBurst(0.022, 3200, 1.3, 0.26, hit - 0.04, true);
-      tone(195, 52, 0.14, 'triangle', 0.24, hit - 0.04, 0, true);
+      tone(1820, 1820, 0.06, 'sawtooth', 0.085, 1.35, 2400, true);
+      tone(2120, 2120, 0.06, 'sawtooth', 0.09, 2.75, 2600, true);
+      // Loud acoustic transient triggers the ferrofluid bloom
+      noiseBurst(0.022, 3200, 1.3, 0.26, bloomAt - 0.04, true);
+      tone(195, 52, 0.14, 'triangle', 0.24, bloomAt - 0.04, 0, true);
     } else if (trapType === 'laser-grid') {
       tone(180, 1420, Math.max(0.5, hit - 0.05), 'sawtooth', 0.065, 0.04, 2400, true);
       noiseBurst(0.015, 2900, 2.2, 0.14, 0.12, true);
@@ -741,17 +747,28 @@ export function createTerminalAudio() {
       noiseBurst(0.024, 2800, 2.0, 0.20, volleyStart - 0.04, true);
       tone(140, 48, 0.12, 'triangle', 0.18, volleyStart - 0.04, 0, true);
     } else if (trapType === 'pendulum-scythes') {
+      const ropeStart = TRAP_CUTSCENE_TIMING.PENDULUM_ROPE_START;
       tone(120, 48, 0.35, 'triangle', 0.14, 0.05, 320, true);
       noiseBurst(0.03, 1800, 2.2, 0.11, 0.06, true);
-      filteredNoiseSweep(1.4, 240, 520, 2.4, 0.06, 0.35, true);
+      for (const [idx, off] of [0.00, 0.45, 0.95, 1.40].entries()) {
+        const shootAt = ropeStart + off;
+        filteredNoiseSweep(0.18, 2400, 920, 2.4, 0.10, shootAt, true);
+        tone(160 - idx * 12, 58, 0.10, 'triangle', 0.16, shootAt + 0.35, 0, true);
+        noiseBurst(0.018, 2200, 2.0, 0.14, shootAt + 0.35, true);
+      }
     } else if (trapType === 'shrapnel-vortex') {
+      const cutAt = TRAP_CUTSCENE_TIMING.VORTEX_CUT_AT;
       for (const latchAt of [0.06, 0.24, 0.44]) {
         noiseBurst(0.018, 2200, 2.1, 0.12, latchAt, true);
         tone(145, 72, 0.08, 'triangle', 0.10, latchAt, 380, true);
       }
-      filteredNoiseSweep(Math.max(0.5, hit - 0.12), 180, 960, 2.2, 0.12, 0.12, true);
-      tone(3400, 2800, 0.06, 'sine', 0.04, 0.65, 0, true);
-      tone(3900, 3100, 0.06, 'sine', 0.04, 1.15, 0, true);
+      filteredNoiseSweep(Math.max(0.5, cutAt - 0.15), 220, 1450, 2.0, 0.16, 0.12, true);
+      for (const [idx, impAt] of VORTEX_IMPALE_TIMES.entries()) {
+        const chimeFreq = 3200 + (idx % 3) * 680;
+        tone(chimeFreq, chimeFreq * 0.68, 0.10, 'sine', 0.10, impAt, 0, true);
+        noiseBurst(0.022, 4200, 2.2, 0.14, impAt, true);
+        tone(105, 42, 0.11, 'sine', 0.14, impAt + 0.03, 0, true);
+      }
     } else if (trapType === 'needle-loom') {
       for (const [idx, baseFreq] of [440, 554, 659, 880].entries()) {
         const tAt = 0.08 + idx * 0.42;
@@ -812,6 +829,33 @@ export function createTerminalAudio() {
       filteredNoiseSweep(0.24, 3400, 1200, 2.6, 0.14, dartAt + 0.01, true);
       tone(135, 52, 0.09, 'triangle', 0.16, strikeAt, 240, true);
       filteredNoiseSweep(Math.max(0.3, hit - strikeAt), 1400, 2600, 2.2, 0.09, strikeAt + 0.02, true);
+    } else if (trapType === 'flamethrower') {
+      // Heavy overhead bulkhead port unlatch + low hydraulic barrel groan + steel lock-in + warm pilot snaps
+      tone(82, 28, 0.26, 'sine', 0.28, 0.0, 0, true);
+      noiseBurst(0.035, 980, 1.4, 0.22, 0.01, true);
+      tone(68, 96, 0.62, 'sawtooth', 0.11, 0.16, 280, true);
+      filteredNoiseSweep(0.62, 520, 960, 2.0, 0.14, 0.18, true);
+      tone(118, 38, 0.18, 'triangle', 0.24, 0.78, 420, true);
+      noiseBurst(0.03, 1250, 1.6, 0.20, 0.78, true);
+      tone(48, 78, 0.85, 'sine', 0.16, 0.82, 180, true);
+      filteredNoiseSweep(0.86, 360, 1150, 1.8, 0.16, 0.82, true);
+      for (const snapAt of [1.02, 1.28, 1.52]) {
+        tone(240, 110, 0.045, 'triangle', 0.15, snapAt, 900, true);
+        noiseBurst(0.022, 1350, 2.0, 0.16, snapAt, true);
+      }
+    } else if (trapType === 'acid-spray') {
+      // Heavy brass manifold release + beating liquid-tank resonance + warm caustic overpressure & gurgles
+      tone(92, 34, 0.24, 'sine', 0.26, 0.0, 0, true);
+      noiseBurst(0.032, 1100, 1.5, 0.20, 0.02, true);
+      tone(96, 158, 0.72, 'triangle', 0.12, 0.18, 460, true);
+      tone(101, 166, 0.72, 'sine', 0.10, 0.18, 460, true);
+      filteredNoiseSweep(0.65, 420, 1180, 2.2, 0.14, 0.20, true);
+      tone(130, 44, 0.16, 'triangle', 0.22, 0.76, 480, true);
+      filteredNoiseSweep(0.92, 620, 1650, 2.0, 0.16, 0.80, true);
+      for (const [idx, blopAt] of [1.00, 1.22, 1.44, 1.62].entries()) {
+        tone(260 + idx * 35, 160, 0.075, 'sine', 0.12, blopAt, 780, true);
+        noiseBurst(0.018, 1250, 2.2, 0.09, blopAt + 0.01, true);
+      }
     } else {
       tone(1420, 1420, 0.055, 'sawtooth', 0.08, 0.0, 2200, true);
       tone(1620, 1620, 0.055, 'sawtooth', 0.085, 0.24, 2300, true);
@@ -823,37 +867,43 @@ export function createTerminalAudio() {
     }
 
     // Stage 2 (hit = 1.35 s+): bespoke trap engagement
-    if (trapType === 'razor-wire') {
-      tone(58, 22, 0.62, 'sine', 0.34, hit, 0, true);
-      filteredNoiseSweep(0.38, 2800, 1300, 3.2, 0.20, hit, true);
-      filteredNoiseSweep(0.40, 3600, 1800, 3.6, 0.18, hit + 0.12, true);
-      filteredNoiseSweep(0.44, 2100, 920, 2.9, 0.17, hit + 0.26, true);
-      filteredNoiseSweep(0.42, 4100, 1600, 3.8, 0.14, hit + 0.40, true);
-      tone(1180, 480, 0.56, 'sawtooth', 0.09, hit + 0.04, 2600, true);
+    if (trapType === 'ferrofluid-orb') {
+      const bloomAt = TRAP_CUTSCENE_TIMING.FERRO_BLOOM_AT;
+      tone(58, 22, 0.62, 'sine', 0.34, bloomAt, 0, true);
+      filteredNoiseSweep(0.38, 2800, 1300, 3.2, 0.20, bloomAt, true);
+      filteredNoiseSweep(0.40, 3600, 1800, 3.6, 0.18, bloomAt + 0.12, true);
+      filteredNoiseSweep(0.44, 2100, 920, 2.9, 0.17, bloomAt + 0.26, true);
+      filteredNoiseSweep(0.42, 4100, 1600, 3.8, 0.14, bloomAt + 0.40, true);
+      tone(1180, 480, 0.56, 'sawtooth', 0.09, bloomAt + 0.04, 2600, true);
 
-      // Staggered multi-piece body clatter across steel floor plate
-      for (const [idx, clatterOff] of [0.83, 1.03, 1.25, 1.51, 1.81].entries()) {
-        const pitch = 1.0 - idx * 0.07;
-        const clatterDelay = hit + clatterOff;
-        tone(95 * pitch, 36 * pitch, 0.12, 'sine', 0.16, clatterDelay, 0, true);
-        noiseBurst(0.020, 1350 * pitch, 1.8, 0.08, clatterDelay + 0.005, true);
-      }
-
-      // Stage 4 (FERRO_RETRACT_START s+): low magnetic retraction hum as spikes pull back slowly
+      // Wet arterial splatter leaks during impaled hold + heavy body slump thud once spikes retract
       const retStart = TRAP_CUTSCENE_TIMING.FERRO_RETRACT_START;
-      tone(104, 46, 5.4, 'triangle', 0.07, retStart, 300, true);
-      filteredNoiseSweep(5.0, 780, 260, 3.4, 0.045, retStart + 0.12, true);
+      for (const sprayOff of [0.35, 0.85, 1.45]) {
+        filteredNoiseSweep(0.28, 2200, 680, 1.8, 0.14, bloomAt + sprayOff, true);
+      }
+      tone(76, 26, 0.22, 'sine', 0.24, retStart + 0.58, 0, true);
+      noiseBurst(0.028, 1250, 1.8, 0.14, retStart + 0.58, true);
+
+      // Stage 4 (FERRO_RETRACT_START s+): brisk magnetic spike withdrawal right as the body collapses
+      tone(125, 48, 0.90, 'triangle', 0.10, retStart, 360, true);
+      filteredNoiseSweep(0.80, 1450, 320, 2.8, 0.11, retStart + 0.04, true);
       return;
     } else if (trapType === 'laser-grid') {
+      const p2Start = TRAP_CUTSCENE_TIMING.LASER_PASS2_START;
+      const collapseAt = TRAP_CUTSCENE_TIMING.LASER_COLLAPSE_AT;
+      // Pass 1: top-to-bottom horizontal plasma slice
       tone(76, 34, 0.30, 'sine', 0.24, hit, 0, true);
-      tone(120, 240, 0.88, 'sawtooth', 0.16, hit, 950, true);
-      filteredNoiseSweep(0.85, 4200, 1800, 3.0, 0.16, hit, true);
-      tone(320, 165, 0.92, 'sawtooth', 0.15, hit + 0.65, 1100, true);
-      filteredNoiseSweep(0.90, 3600, 1400, 3.2, 0.15, hit + 0.65, true);
-      for (const slideOff of [0.93, 1.13, 1.35, 1.59]) {
-        tone(78, 30, 0.11, 'sine', 0.11, hit + slideOff, 0, true);
+      tone(120, 240, 1.20, 'sawtooth', 0.16, hit, 950, true);
+      filteredNoiseSweep(1.20, 3200, 1400, 2.8, 0.16, hit, true);
+      // Pass 2: front-to-back vertical plasma slice
+      tone(160, 300, 1.20, 'sawtooth', 0.16, hit + p2Start, 1050, true);
+      filteredNoiseSweep(1.20, 2900, 1250, 3.0, 0.16, hit + p2Start, true);
+      // Wet gory slab collapse thuds after eerie intact pause
+      for (const slideOff of [0.08, 0.26, 0.46, 0.68]) {
+        tone(76, 26, 0.14, 'sine', 0.16, hit + collapseAt + slideOff, 0, true);
+        noiseBurst(0.024, 1150, 1.6, 0.12, hit + collapseAt + slideOff, true);
       }
-      filteredNoiseSweep(2.2, 2200, 900, 2.2, 0.04, hit + 1.65, true);
+      filteredNoiseSweep(1.8, 1800, 680, 2.0, 0.06, hit + collapseAt + 0.12, true);
       return;
     } else if (trapType === 'cryo-vent') {
       tone(68, 28, 0.45, 'sine', 0.26, hit, 0, true);
@@ -889,13 +939,21 @@ export function createTerminalAudio() {
         noiseBurst(0.032, 3400, 1.8, 0.16, hit + cOff, true);
       }
     } else if (trapType === 'sonic-shatter') {
-      tone(880, 1760, 0.55, 'sine', 0.14, hit, 0, true);
-      tone(886, 1774, 0.55, 'triangle', 0.09, hit, 2600, true);
-      tone(52, 24, 0.55, 'sine', 0.28, hit, 0, true);
-      noiseBurst(0.05, 3400, 1.0, 0.30, hit + 0.55, true);
-      filteredNoiseSweep(0.75, 4800, 1600, 1.4, 0.18, hit + 0.56, true);
-      for (const [idx, shardOff] of [0.55, 0.67, 0.83, 1.03, 1.27].entries()) {
-        const shardAt = hit + shardOff;
+      const ex = TRAP_CUTSCENE_TIMING.SONIC_EXPLODE_AT;
+      tone(880, 1760, ex, 'sine', 0.14, hit, 0, true);
+      tone(886, 1774, ex, 'triangle', 0.09, hit, 2600, true);
+      tone(52, 24, ex, 'sine', 0.28, hit, 0, true);
+      // Cranial rupture sub-boom + wet gore burst + glass shatter + tumbling giblet splats
+      tone(72, 20, 0.55, 'sine', 0.38, hit + ex, 0, true);
+      noiseBurst(0.065, 1650, 1.0, 0.34, hit + ex, true);
+      noiseBurst(0.05, 3400, 1.0, 0.28, hit + ex, true);
+      filteredNoiseSweep(0.75, 4200, 1200, 1.4, 0.18, hit + ex + 0.01, true);
+      for (const splatOff of [0.13, 0.27, 0.43, 0.61]) {
+        tone(520 - (ex + splatOff) * 180, 180, 0.075, 'sine', 0.09, hit + ex + splatOff, 0, true);
+        noiseBurst(0.028, 1250, 1.6, 0.12, hit + ex + splatOff, true);
+      }
+      for (const [idx, shardOff] of [0, 0.12, 0.28, 0.48, 0.72].entries()) {
+        const shardAt = hit + ex + shardOff;
         tone(3200 + idx * 380, 2100, 0.08, 'sine', 0.055, shardAt, 0, true);
         noiseBurst(0.02, 4200, 2.4, 0.08, shardAt, true);
       }
@@ -904,7 +962,15 @@ export function createTerminalAudio() {
       tone(52, 42, 1.75, 'sawtooth', 0.16, hit, 260, true);
       tone(68, 22, 0.42, 'sine', 0.36, hit + 1.72, 0, true);
       noiseBurst(0.045, 1450, 1.4, 0.28, hit + 1.72, true);
+      // Wet strawberry-jam crush splatter + pulp droplet bursts
+      filteredNoiseSweep(0.42, 2600, 380, 1.3, 0.28, hit + 1.66, true);
+      for (const splatOff of [1.74, 1.88, 2.02, 2.15]) {
+        tone(380 - (splatOff - 1.66) * 280, 120, 0.08, 'sine', 0.09, hit + splatOff, 0, true);
+        noiseBurst(0.026, 1300, 1.5, 0.14, hit + splatOff, true);
+      }
       const retStart = TRAP_CUTSCENE_TIMING.PRESS_RETRACT_START;
+      // Wet suction peel as the smeared press plates pull apart
+      filteredNoiseSweep(0.65, 920, 2200, 2.2, 0.10, retStart + 0.05, true);
       tone(92, 54, 3.2, 'sawtooth', 0.07, retStart, 280, true);
       filteredNoiseSweep(3.2, 980, 420, 3.2, 0.06, retStart + 0.1, true);
       noiseBurst(0.02, 1400, 2.0, 0.10, retStart + 3.4, true);
@@ -943,55 +1009,109 @@ export function createTerminalAudio() {
       filteredNoiseSweep(3.6, 1650, 520, 3.0, 0.055, retStart + 0.08, true);
       return;
     } else if (trapType === 'pendulum-scythes') {
-      for (const sweepOff of [0.25, 0.98, 1.72]) {
-        const at = hit + sweepOff;
-        filteredNoiseSweep(0.36, 1800, 320, 1.8, 0.16, at, true);
-        tone(1680, 920, 0.28, 'triangle', 0.08, at + 0.06, 2400, true);
+      const cutAt = TRAP_CUTSCENE_TIMING.PENDULUM_CUT_AT;
+      const suspendEnd = TRAP_CUTSCENE_TIMING.PENDULUM_SUSPEND_END;
+      const bisectAt = TRAP_CUTSCENE_TIMING.PENDULUM_BISECT_AT;
+      // Winches hoist player horizontal and stretch limbs taut
+      tone(68, 94, Math.max(0.4, suspendEnd - cutAt), 'sawtooth', 0.085, cutAt, 380, true);
+      filteredNoiseSweep(Math.max(0.4, suspendEnd - cutAt), 420, 1100, 2.6, 0.08, cutAt + 0.04, true);
+      // Descending pendulum passes (3.1 rad/s => nadir every 1.013s before bisectAt)
+      for (const [idx, passAt] of [bisectAt - 3.04, bisectAt - 2.03, bisectAt - 1.01].entries()) {
+        filteredNoiseSweep(0.38, 1500, 310, 1.8, 0.13 + idx * 0.02, passAt - 0.12, true);
+        tone(1520 + idx * 140, 880, 0.26, 'triangle', 0.065 + idx * 0.015, passAt - 0.04, 2400, true);
+        noiseBurst(0.012, 2600, 2.6, 0.07, passAt + 0.18, true);
       }
-      tone(74, 24, 0.42, 'sine', 0.28, hit + 0.34, 0, true);
-      noiseBurst(0.028, 1650, 1.8, 0.14, hit + 0.34, true);
+      // Bisection cleave + sub-bass impact + two halves pulled & dropped to floor
+      filteredNoiseSweep(0.32, 3400, 520, 1.9, 0.22, bisectAt - 0.04, true);
+      tone(1480, 420, 0.22, 'sawtooth', 0.14, bisectAt, 2600, true);
+      tone(74, 24, 0.48, 'sine', 0.30, bisectAt, 0, true);
+      noiseBurst(0.032, 1650, 1.8, 0.18, bisectAt, true);
+      tone(96, 36, 0.14, 'sine', 0.16, bisectAt + 0.95, 0, true);
+      tone(88, 32, 0.15, 'sine', 0.16, bisectAt + 1.06, 0, true);
       return;
     } else if (trapType === 'shrapnel-vortex') {
-      filteredNoiseSweep(2.6, 960, 2100, 1.5, 0.20, hit, true);
-      filteredNoiseSweep(1.8, 2100, 420, 1.8, 0.14, hit + 2.2, true);
-      for (const [idx, shardOff] of [0.15, 0.42, 0.72, 1.05, 1.42, 1.85].entries()) {
+      const cutAt = TRAP_CUTSCENE_TIMING.VORTEX_CUT_AT;
+      const impEndV = TRAP_CUTSCENE_TIMING.VORTEX_IMPACT_END;
+      filteredNoiseSweep(Math.max(1.2, impEndV - cutAt), 1100, 2250, 1.5, 0.22, cutAt, true);
+      filteredNoiseSweep(1.8, 2100, 420, 1.8, 0.14, impEndV, true);
+      for (const [idx, shardOff] of [0.15, 0.52, 0.96, 1.45, 1.98, 2.42].entries()) {
         const chimeFreq = 3200 + (idx % 3) * 680;
-        tone(chimeFreq, chimeFreq * 0.72, 0.09, 'sine', 0.08, hit + shardOff, 0, true);
-        noiseBurst(0.02, 4200, 2.4, 0.11, hit + shardOff, true);
+        tone(chimeFreq, chimeFreq * 0.72, 0.09, 'sine', 0.08, cutAt + shardOff, 0, true);
+        noiseBurst(0.02, 4200, 2.4, 0.11, cutAt + shardOff, true);
       }
-      for (const scatterOff of [3.1, 3.35, 3.6, 3.85]) {
-        tone(4400 - (scatterOff - 3.1) * 900, 2600, 0.06, 'sine', 0.045, hit + scatterOff, 0, true);
+      for (const scatterOff of [0.35, 0.65, 0.95, 1.25]) {
+        tone(4400 - scatterOff * 900, 2600, 0.06, 'sine', 0.045, impEndV + scatterOff, 0, true);
       }
       return;
     } else if (trapType === 'needle-loom') {
-      filteredNoiseSweep(0.28, 4200, 1800, 3.8, 0.16, hit, true);
-      tone(1760, 1720, 0.90, 'sine', 0.09, hit + 0.08, 0, true);
-      tone(2349, 2280, 0.85, 'triangle', 0.07, hit + 0.12, 0, true);
-      for (const clatterOff of [0.95, 1.25, 1.55]) {
-        tone(82, 28, 0.11, 'sine', 0.12, hit + clatterOff, 0, true);
+      const swingAt = TRAP_CUTSCENE_TIMING.LOOM_SWING_AT;
+      const foldAt = TRAP_CUTSCENE_TIMING.LOOM_FOLD_START;
+      const collapseAt = TRAP_CUTSCENE_TIMING.LOOM_COLLAPSE_AT;
+      // Ceiling latch release on look-up + overhead fulcrum swing & 0.55s piano-wire air-slice sweep
+      noiseBurst(0.024, 1850, 2.2, 0.18, swingAt, true);
+      tone(175, 86, 0.55, 'sawtooth', 0.12, swingAt + 0.02, 1300, true);
+      filteredNoiseSweep(0.55, 4200, 1450, 3.2, 0.22, swingAt + 0.02, true);
+      // Vertical stop clank + mechanical accordion folding ratchets + eerie high wire ping
+      tone(86, 30, 0.16, 'sine', 0.20, foldAt, 0, true);
+      noiseBurst(0.028, 1550, 1.8, 0.18, foldAt, true);
+      for (const rOff of [0.05, 0.25, 0.45, 0.65, 0.85]) {
+        noiseBurst(0.015, 2200, 2.8, 0.11, foldAt + rOff, true);
+        tone(195, 110, 0.07, 'triangle', 0.08, foldAt + rOff, 420, true);
+      }
+      tone(1760, 1735, 1.85, 'sine', 0.085, swingAt + 0.42, 0, true);
+      tone(2349, 2310, 1.75, 'triangle', 0.055, swingAt + 0.46, 0, true);
+      // Dramatic collapse after intact pause: wet shearing tear + cascading piece thuds on floor hatch
+      filteredNoiseSweep(0.48, 1700, 420, 1.5, 0.17, collapseAt, true);
+      for (const [idx, clatterOff] of [0.06, 0.26, 0.48, 0.72, 0.98].entries()) {
+        const pitch = 1.0 - idx * 0.07;
+        const thudAt = collapseAt + clatterOff;
+        tone(88 * pitch, 26 * pitch, 0.14, 'sine', 0.16, thudAt, 0, true);
+        noiseBurst(0.018, 1350 * pitch, 1.9, 0.09, thudAt + 0.005, true);
       }
       return;
     } else if (trapType === 'steam-autoclave') {
-      filteredNoiseSweep(2.8, 2800, 950, 1.2, 0.24, hit, true);
-      tone(110, 62, 1.6, 'sawtooth', 0.08, hit, 280, true);
-      filteredNoiseSweep(1.8, 3600, 1800, 4.0, 0.09, hit + 2.7, true);
+      // Heavy bell drop (0.65s->1.55s) + hydraulic clamp thud at 1.55s, inner-bell pressurized steam roar, and relief-valve lift
+      filteredNoiseSweep(0.90, 1400, 420, 1.8, 0.14, 0.65, true);
+      tone(68, 28, 0.24, 'sine', 0.26, 1.55, 0, true);
+      noiseBurst(0.035, 1350, 1.8, 0.20, 1.55, true);
+      filteredNoiseSweep(2.8, 2800, 950, 1.2, 0.26, hit, true);
+      tone(110, 62, 1.6, 'sawtooth', 0.09, hit, 280, true);
+      filteredNoiseSweep(1.9, 3800, 1800, 3.8, 0.12, hit + 2.7, true);
+      tone(95, 165, 1.4, 'triangle', 0.08, hit + 2.9, 480, true);
       return;
     } else if (trapType === 'induction-furnace') {
-      tone(120, 120, 2.8, 'sawtooth', 0.18, hit, 420, true);
-      tone(240, 242, 2.8, 'triangle', 0.10, hit, 720, true);
+      // Descending helical coil hum + snapping induction sparks + 60/120 Hz roar + cooling pings & lift
+      tone(92, 120, Math.max(0.4, hit - 0.35), 'triangle', 0.09, 0.30, 380, true);
+      tone(120, 122, 2.8, 'sawtooth', 0.20, hit, 520, true);
+      tone(240, 244, 2.8, 'triangle', 0.12, hit, 840, true);
       filteredNoiseSweep(2.4, 1800, 620, 2.2, 0.12, hit + 0.15, true);
-      for (const pingOff of [3.0, 3.4, 3.8]) {
-        tone(1420 - (pingOff - 3.0) * 280, 1180, 0.14, 'sine', 0.04, hit + pingOff, 0, true);
+      for (const sparkOff of [0.15, 0.42, 0.72, 1.05, 1.40, 1.80, 2.20]) {
+        noiseBurst(0.020, 3800, 2.6, 0.10, hit + sparkOff, true);
+      }
+      tone(110, 180, 1.4, 'triangle', 0.07, hit + 3.0, 420, true);
+      for (const pingOff of [3.0, 3.35, 3.7, 4.1]) {
+        tone(1480 - (pingOff - 3.0) * 260, 1180, 0.14, 'sine', 0.05, hit + pingOff, 0, true);
       }
       return;
     } else if (trapType === 'floor-maw') {
-      tone(54, 46, 2.5, 'sawtooth', 0.20, hit, 280, true);
-      filteredNoiseSweep(2.4, 1900, 650, 1.8, 0.18, hit + 0.05, true);
+      // Overhead counter-auger hydraulic drop from ceiling shaft + shredding grind + piece clatter & retraction
+      tone(58, 38, 0.55, 'sawtooth', 0.20, hit, 320, true);
+      filteredNoiseSweep(0.48, 2200, 480, 1.6, 0.22, hit, true);
+      tone(74, 24, 0.42, 'sine', 0.32, hit + 0.42, 0, true);
+      noiseBurst(0.05, 2400, 1.4, 0.28, hit + 0.42, true);
+      tone(86, 52, 2.0, 'sawtooth', 0.18, hit + 0.45, 420, true);
+      filteredNoiseSweep(2.0, 2100, 620, 1.8, 0.20, hit + 0.45, true);
       for (const sparkOff of [0.22, 0.58, 0.96, 1.40, 1.85]) {
-        noiseBurst(0.018, 3600, 2.4, 0.10, hit + sparkOff, true);
+        noiseBurst(0.018, 3600, 2.4, 0.11, hit + sparkOff, true);
       }
-      tone(84, 34, 0.32, 'triangle', 0.16, hit + 3.1, 220, true);
-      noiseBurst(0.028, 1300, 1.8, 0.14, hit + 3.1, true);
+      for (const [idx, thudOff] of [0.95, 1.18, 1.42, 1.68].entries()) {
+        const pitch = 1.0 - idx * 0.07;
+        tone(88 * pitch, 28 * pitch, 0.12, 'sine', 0.14, hit + thudOff, 0, true);
+        noiseBurst(0.018, 1300 * pitch, 2.0, 0.08, hit + thudOff + 0.005, true);
+      }
+      filteredNoiseSweep(1.4, 540, 1400, 2.2, 0.10, hit + 3.0, true);
+      tone(84, 34, 0.32, 'triangle', 0.16, hit + 3.5, 220, true);
+      noiseBurst(0.028, 1300, 1.8, 0.14, hit + 3.5, true);
       return;
     } else if (trapType === 'flood-chamber') {
       filteredNoiseSweep(2.6, 620, 140, 2.2, 0.22, hit, true);
@@ -1044,15 +1164,22 @@ export function createTerminalAudio() {
       }
       return;
     } else if (trapType === 'flamethrower') {
-      tone(55, 24, 0.65, 'sine', 0.34, hit, 0, true);
-      noiseBurst(0.045, 2200, 1.2, 0.24, hit, true);
-      filteredNoiseSweep(2.05, 950, 280, 1.15, 0.24, hit + 0.01, true);
-      filteredNoiseSweep(1.75, 2200, 580, 1.55, 0.14, hit + 0.12, true);
+      const igniteAt = Math.max(0.2, hit - 0.40);
+      tone(52, 22, 0.72, 'sine', 0.36, igniteAt, 0, true);
+      noiseBurst(0.055, 1950, 1.1, 0.26, igniteAt, true);
+      filteredNoiseSweep(2.55, 820, 220, 1.15, 0.24, igniteAt + 0.02, true);
+      filteredNoiseSweep(2.15, 1850, 440, 1.50, 0.14, igniteAt + 0.14, true);
+      for (const popAt of [0.55, 1.05, 1.55, 2.05]) {
+        noiseBurst(0.024, 1450 + popAt * 240, 1.8, 0.10, hit + popAt, true);
+      }
     } else if (trapType === 'acid-spray') {
-      noiseBurst(0.03, 3100, 1.6, 0.22, hit, true);
-      filteredNoiseSweep(1.95, 3400, 1250, 1.65, 0.22, hit + 0.01, true);
-      for (let i = 0; i < 5; i++) {
-        noiseBurst(0.05, 2400 + i * 320, 2.4, 0.08, hit + 0.22 + i * 0.34, true);
+      const eruptAt = Math.max(0.2, hit - 0.38);
+      noiseBurst(0.045, 2200, 1.4, 0.24, eruptAt, true);
+      filteredNoiseSweep(2.35, 3400, 1100, 1.65, 0.24, eruptAt + 0.01, true);
+      filteredNoiseSweep(1.85, 2200, 720, 1.8, 0.14, eruptAt + 0.12, true);
+      for (const [idx, off] of [0.18, 0.48, 0.82, 1.18, 1.56, 1.98].entries()) {
+        tone(520 - idx * 35, 210, 0.065, 'sine', 0.055, hit + off, 0, true);
+        noiseBurst(0.045, 2300 + idx * 280, 2.2, 0.085, hit + off, true);
       }
     } else {
       // 'spike-array': 3-volley omni-directional pneumatic slams + metallic rail screech
@@ -1254,14 +1381,14 @@ export function createTerminalAudio() {
     tone(110, 46, 0.26, 'triangle', 0.12, 0.22, 420, true);
   }
 
-  function trapTell(trapType = 'razor-wire', pos = null) {
+  function trapTell(trapType = 'ferrofluid-orb', pos = null) {
     const c = ready();
     if (!c) return;
     if (lastTellTime >= 0 && c.currentTime - lastTellTime < 2.0) return;
     lastTellTime = c.currentTime;
     withSpatialPosition(pos, () => {
       // Subtle diegetic pre-trigger mechanical/chemical tells inside armed or adjacent rooms
-      if (trapType === 'razor-wire') {
+      if (trapType === 'ferrofluid-orb') {
         tone(2180, 1940, 0.08, 'triangle', 0.016, 0, 2600, true);
         tone(92, 64, 0.22, 'sine', 0.018, 0.02, 160, true);
       } else if (trapType === 'flamethrower') {

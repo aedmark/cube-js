@@ -90,6 +90,7 @@ const doorwayTitle = find('doorway-title');
 const doorwayCodes = find('doorway-codes');
 const doorwayEnter = find('doorway-enter');
 const doorwayAbort = find('doorway-abort');
+const lensSplatter = find('lens-splatter');
 const trapOverlay = find('trap-overlay');
 const trapTitle = find('trap-title');
 const trapDetail = find('trap-detail');
@@ -234,6 +235,7 @@ function start(T) {
     shiftClock,
     shiftObjective,
     bootHud,
+    lensSplatter,
     trapOverlay,
     trapTitle,
     trapDetail,

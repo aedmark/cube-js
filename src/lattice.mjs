@@ -8,14 +8,14 @@ export const CAPACITY = SIDE ** 3;
 export const FILM_ROOM = Object.freeze([13, 19, 16]);
 export const EXIT_MODES = Object.freeze(['patrol', 'canon']);
 export const TRAP_TYPES = Object.freeze([
-  'razor-wire', 'flamethrower', 'acid-spray', 'spike-array', 'laser-grid',
+  'ferrofluid-orb', 'flamethrower', 'acid-spray', 'spike-array', 'laser-grid',
   'cryo-vent', 'gravity-well', 'tesla-arc', 'sonic-shatter', 'wall-press',
   'chain-hooks', 'pendulum-scythes', 'shrapnel-vortex', 'needle-loom', 'steam-autoclave',
   'induction-furnace', 'floor-maw', 'flood-chamber', 'sentinel-sphere', 'gamma-pulse',
   'abyss-drop', 'sentry-turrets', 'hemorrhage-dart'
 ]);
 export const TRAP_SENSORS = Object.freeze({
-  'razor-wire': 'sound',
+  'ferrofluid-orb': 'sound',
   'flamethrower': 'thermal',
   'acid-spray': 'motion',
   'spike-array': 'motion',
