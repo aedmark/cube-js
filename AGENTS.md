@@ -33,8 +33,8 @@ Keep changes independently reviewable. Check architecture and decisions before c
 | `src/url-state.mjs` | Sanitized URL deep-linking (`?room=`, `?cut=`, `?shift=`, `?view=`) and share URL builder |
 | `src/route-codec.mjs` | Pure-function route/ghost recorder, encoder/decoder, JSON import/export, and sampler |
 | `src/chamber.mjs` | Procedural set geometry and lighting |
-| `src/traps.mjs` | Facade composing the 23-trap rig, aftermath visuals, and fallen explorer silhouette |
-| `src/traps/` | Trap submodules: `shared.mjs`, `fallen-figure.mjs`, `rig-classic.mjs`, `rig-expanded.mjs`, `rig-acoustic.mjs`, and `rig-cinema.mjs` |
+| `src/traps.mjs` | Facade composing the 29-trap rig, aftermath visuals, and fallen explorer silhouette |
+| `src/traps/` | Trap submodules: `shared.mjs`, `fallen-figure.mjs`, `rig-classic.mjs`, `rig-expanded.mjs`, `rig-acoustic.mjs`, `rig-cinema.mjs`, and `rig-horror.mjs` |
 | `src/ragdoll.mjs` | Procedural Verlet ragdoll skeleton and trap-specific death pose driver |
 | `src/cinema.mjs` | Procedural environment, PBR maps, dust, and HDR/CRT post-processing |
 | `src/audio.mjs` | Buildless synthesized Web Audio CRT hum, tape hiss, and terminal telemetry cues |

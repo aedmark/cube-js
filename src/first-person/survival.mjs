@@ -28,7 +28,13 @@ export const TRAP_NAMES = {
   'gamma-pulse': 'Cherenkov radiation purge',
   'abyss-drop': 'Bottomless shaft drop',
   'sentry-turrets': 'Automated .50-cal turrets',
-  'hemorrhage-dart': 'Hyperbaric bloat dart'
+  'hemorrhage-dart': 'Hyperbaric bloat dart',
+  'vacuum-breach': 'Hull-breach vacuum grate',
+  'iron-maiden': 'Pneumatic iron maiden',
+  'locust-swarm': 'Flesh-eating micro-swarm',
+  'mangle-rollers': 'Counter-rotating mangle rollers',
+  'kinetic-railgun': 'Electromagnetic railgun',
+  'centrifuge-room': 'High-G centrifuge chamber'
 };
 
 export const SENSOR_LABELS = Object.freeze({
@@ -273,6 +279,60 @@ export function computeFirstPersonTrapBeat(
     bloom = 0.22 + 0.36 * s;
     streak = 0.06 + 0.14 * s;
     chromatic = 0.0018 + 0.0052 * s;
+    vignette = 0.48 + 0.38 * s;
+  } else if (trapType === 'vacuum-breach') {
+    pitch = originPitch + (-0.12 - originPitch) * s;
+    yaw = originYaw + (0 - originYaw) * s;
+    roll = Math.sin(elapsed * 32) * 0.09 * s;
+    shakeAmp = 0.052 * s;
+    bloom = 0.20 + 0.22 * s;
+    streak = 0.12 + 0.24 * s;
+    chromatic = 0.0020 + 0.0048 * s;
+    vignette = 0.48 + 0.36 * s;
+  } else if (trapType === 'iron-maiden') {
+    pitch = originPitch + (-0.08 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 5.2) * 0.85 * s;
+    roll = Math.sin(elapsed * 22) * 0.03 * s;
+    shakeAmp = 0.024 * s;
+    bloom = 0.18 + 0.12 * s;
+    streak = 0.04;
+    chromatic = 0.0014 + 0.0028 * s;
+    vignette = 0.48 + 0.48 * s;
+  } else if (trapType === 'locust-swarm') {
+    pitch = originPitch + (-0.28 + Math.sin(elapsed * 7.8) * 0.18 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 6.5) * 0.55 * s;
+    roll = Math.sin(elapsed * 26) * 0.075 * s;
+    shakeAmp = 0.038 * s;
+    bloom = 0.18 + 0.14 * s;
+    streak = 0.06 + 0.12 * s;
+    chromatic = 0.0018 + 0.0038 * s;
+    vignette = 0.50 + 0.38 * s;
+  } else if (trapType === 'mangle-rollers') {
+    pitch = originPitch + (-0.98 - originPitch) * s;
+    yaw = originYaw + Math.sin(elapsed * 5.2) * 0.18 * s;
+    roll = Math.sin(elapsed * 28) * 0.055 * s;
+    shakeAmp = 0.044 * s;
+    bloom = 0.20 + 0.24 * s;
+    streak = 0.08 + 0.18 * s;
+    chromatic = 0.0018 + 0.0042 * s;
+    vignette = 0.48 + 0.36 * s;
+  } else if (trapType === 'kinetic-railgun') {
+    pitch = originPitch + (-0.06 - originPitch) * s;
+    yaw = originYaw + (0 - originYaw) * s;
+    roll = Math.sin(elapsed * 32) * 0.035 * s;
+    shakeAmp = 0.028 * s;
+    bloom = 0.24 + 0.55 * s;
+    streak = 0.14 + 0.34 * s;
+    chromatic = 0.0022 + 0.0068 * s;
+    vignette = 0.46 + 0.34 * s;
+  } else if (trapType === 'centrifuge-room') {
+    pitch = originPitch + (0.04 - originPitch) * s;
+    yaw = originYaw + elapsed * 3.8 * s;
+    roll = 0.28 * s;
+    shakeAmp = 0.048 * s;
+    bloom = 0.20 + 0.22 * s;
+    streak = 0.14 + 0.28 * s;
+    chromatic = 0.0020 + 0.0052 * s;
     vignette = 0.48 + 0.38 * s;
   }
 

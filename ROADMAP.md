@@ -153,3 +153,12 @@ IDs are permanent. Keep the evidence with each finished item.
 - [x] P23-04 Implement `abyss-drop` ("Bottomless shaft drop", `motion` sensor) with four-corner floor bolt shear, endless vertical megastructure plunge, overhead tumbling ragdoll view, and slab reseal.
 - [x] P23-05 Implement `sentry-turrets` ("Automated .50-cal turrets", `motion` sensor) with ceiling corner pods, dual laser rangefinder lock-on, muzzle-flash tracers, and brass casing scatter.
 - [x] P23-06 Implement `hemorrhage-dart` ("Hyperbaric bloat dart", `thermal` sensor, *The Boys* homage) with pinhole bio-dart strike, third-person limb/torso inflation, and bursting crimson splatter.
+
+## Phase 24: Horror cinema traps (Batch 3)
+
+- [x] P24-01 Implement `vacuum-breach` ("Hull-breach vacuum grate", `motion` sensor, *Alien: Resurrection / Total Recall* homage) with iris shutter grate, hurricane intake streaks, and crimson extrusion ribbons in `src/traps/rig-horror.mjs`.
+- [x] P24-02 Implement `iron-maiden` ("Pneumatic iron maiden", `motion` sensor, *Sleepy Hollow* homage) with rising spiked clamshell halves, hollow iron slam, seam blood drips, and face-down flop aftermath.
+- [x] P24-03 Implement `locust-swarm` ("Flesh-eating micro-swarm", `sound` sensor, *The Mummy* homage) with 320 metallic micro-scarabs erupting from corner vents, vortex flesh-strip to clean skeleton, and vent retreat.
+- [x] P24-04 Implement `mangle-rollers` ("The mangle rollers", `motion` sensor, *The Mangler / Final Destination* homage) with counter-rotating spiked floor crushing drums and spark/mist spray.
+- [x] P24-05 Implement `kinetic-railgun` ("Electromagnetic railgun", `thermal` sensor, *Eraser / The Expanse* homage) with charging twin-rail barrel, hypersonic tungsten slug, torso hole, and molten crater.
+- [x] P24-06 Implement `centrifuge-room` ("High-G centrifuge room", `sound` sensor, *Event Horizon / Cube Zero* homage) with violent chamber spin blur, wall-pin shear, and dead-stop peel-off.

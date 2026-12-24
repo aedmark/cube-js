@@ -2,19 +2,20 @@ import { createClassicTraps } from './traps/rig-classic.mjs';
 import { createExpandedTraps } from './traps/rig-expanded.mjs';
 import { createAcousticTraps } from './traps/rig-acoustic.mjs';
 import { createCinemaTraps } from './traps/rig-cinema.mjs';
+import { createHorrorTraps } from './traps/rig-horror.mjs';
 import {
   FERRO_STAGE_Z, LOOM_STAGE_Z, TRAP_CUTSCENE_TIMING, VORTEX_IMPALE_TIMES, computeFerroHoverY,
-  createThrownBoot, makeBloodSplatterMap, makeDropletSpriteMap, makeFlameSpriteMap, makeRadialPuffMap,
-  makeSmokeSpriteMap
+  computeSentinelSpherePos, createThrownBoot, makeBloodSplatterMap, makeDropletSpriteMap, makeFlameSpriteMap,
+  makeRadialPuffMap, makeSmokeSpriteMap
 } from './traps/shared.mjs';
 import { createFallenFigure } from './traps/fallen-figure.mjs';
 
 export {
   FERRO_STAGE_Z, LOOM_STAGE_Z, TRAP_CUTSCENE_TIMING, VORTEX_IMPALE_TIMES, computeFerroHoverY,
-  createFallenFigure, createThrownBoot
+  computeSentinelSpherePos, createFallenFigure, createThrownBoot
 };
 
-export function createTrapRig(T) {
+export function createTrapRig(T, { floorPanelMat = null, floorHatchMat = null, useRealFloorTiles = false } = {}) {
   const root = new T.Group();
   root.name = 'Chamber traps';
 
@@ -33,7 +34,8 @@ export function createTrapRig(T) {
   const classic = createClassicTraps(T, { root, trapLight, maps });
   const expanded = createExpandedTraps(T, { root, trapLight, maps });
   const acoustic = createAcousticTraps(T, { root, trapLight, maps });
-  const cinema = createCinemaTraps(T, { root, trapLight, maps });
+  const cinema = createCinemaTraps(T, { root, trapLight, maps, floorPanelMat, floorHatchMat, useRealFloorTiles });
+  const horror = createHorrorTraps(T, { root, trapLight, maps });
 
   let activeType = null;
   let triggered = false;
@@ -47,24 +49,26 @@ export function createTrapRig(T) {
     expanded.reset();
     acoustic.reset();
     cinema.reset();
+    horror.reset();
   }
 
-  function setTargetPose(x = 0, z = 0, yaw = 0) {
-    const tx = Number.isFinite(x) ? x : 0;
+  function setTargetPose(typeOrX = 0, z = 0, yaw = 0) {
+    const tx = Number.isFinite(typeOrX) ? typeOrX : 0;
     const tz = Number.isFinite(z) ? z : 0;
     const tyaw = Number.isFinite(yaw) ? yaw : 0;
     classic.setTargetPose(activeType, tx, tz);
     expanded.setTargetPose(activeType, tx, tz, tyaw);
     acoustic.setTargetPose(activeType, tx, tz);
     cinema.setTargetPose(activeType, tx, tz, tyaw);
+    horror.setTargetPose(activeType, tx, tz);
   }
 
   function trigger(now = performance.now()) {
     if (!activeType || triggered) return;
     triggered = true;
     triggerStart = now;
-    if (!classic.trigger(activeType, now) && !expanded.trigger(activeType) && !acoustic.trigger(activeType)) {
-      cinema.trigger(activeType);
+    if (!classic.trigger(activeType, now) && !expanded.trigger(activeType) && !acoustic.trigger(activeType) && !cinema.trigger(activeType)) {
+      horror.trigger(activeType);
     }
   }
 
@@ -72,8 +76,8 @@ export function createTrapRig(T) {
     if (!activeType) return;
     triggered = true;
     triggerStart = now - 16000;
-    if (!classic.trigger(activeType, triggerStart) && !expanded.trigger(activeType) && !acoustic.trigger(activeType)) {
-      cinema.trigger(activeType);
+    if (!classic.trigger(activeType, triggerStart) && !expanded.trigger(activeType) && !acoustic.trigger(activeType) && !cinema.trigger(activeType)) {
+      horror.trigger(activeType);
     }
     update(now);
   }
@@ -85,8 +89,9 @@ export function createTrapRig(T) {
     const impEnd = TRAP_CUTSCENE_TIMING.IMPACT_END;
     if (!classic.update(activeType, now, elapsed, telEnd, impEnd)
         && !expanded.update(activeType, elapsed, telEnd, impEnd)
-        && !acoustic.update(activeType, elapsed, telEnd, impEnd)) {
-      cinema.update(activeType, elapsed, telEnd, impEnd);
+        && !acoustic.update(activeType, elapsed, telEnd, impEnd)
+        && !cinema.update(activeType, elapsed, telEnd, impEnd)) {
+      horror.update(activeType, elapsed, telEnd, impEnd);
     }
   }
 
@@ -169,6 +174,7 @@ export function createTrapRig(T) {
     getMawBloodOpacity: acoustic.getMawBloodOpacity,
     isFloodVisible: cinema.isFloodVisible,
     getFloodLevel: cinema.getFloodLevel,
+    getFloodDepth: cinema.getFloodDepth,
     isSphereVisible: cinema.isSphereVisible,
     isSphereLatched: cinema.isSphereLatched,
     getSphereSprayIntensity: cinema.getSphereSprayIntensity,
@@ -177,12 +183,29 @@ export function createTrapRig(T) {
     abyssBoltCount: cinema.abyssBoltCount,
     isAbyssVisible: cinema.isAbyssVisible,
     getAbyssDropDepth: cinema.getAbyssDropDepth,
+    getAbyssTileStates: cinema.getAbyssTileStates,
+    getAbyssGridDropY: cinema.getAbyssGridDropY,
     turretPodCount: cinema.turretPodCount,
     isTurretVisible: cinema.isTurretVisible,
     isTurretFiring: cinema.isTurretFiring,
     getTurretRoundsFired: cinema.getTurretRoundsFired,
     isDartVisible: cinema.isDartVisible,
     getDartBloat: cinema.getDartBloat,
-    isDartBurst: cinema.isDartBurst
+    isDartBurst: cinema.isDartBurst,
+    isVacVisible: horror.isVacVisible,
+    getVacAperture: horror.getVacAperture,
+    isVacExtruding: horror.isVacExtruding,
+    isMaidenVisible: horror.isMaidenVisible,
+    getMaidenClosure: horror.getMaidenClosure,
+    swarmBugCount: horror.swarmBugCount,
+    isSwarmVisible: horror.isSwarmVisible,
+    getSwarmDensity: horror.getSwarmDensity,
+    isMangleVisible: horror.isMangleVisible,
+    getMangleSpeed: horror.getMangleSpeed,
+    getMangleHatchDrop: horror.getMangleHatchDrop,
+    isRailVisible: horror.isRailVisible,
+    isRailFired: horror.isRailFired,
+    isCentVisible: horror.isCentVisible,
+    getCentSpinRate: horror.getCentSpinRate
   };
 }

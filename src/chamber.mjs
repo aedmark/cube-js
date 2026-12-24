@@ -743,7 +743,7 @@ export function computeChamberLightingModulation({
 }
 
 export function classifyThermalTell(trapType) {
-  if (trapType === 'flamethrower' || trapType === 'laser-grid' || trapType === 'induction-furnace' || trapType === 'gamma-pulse' || trapType === 'hemorrhage-dart') return 'heat';
+  if (trapType === 'flamethrower' || trapType === 'laser-grid' || trapType === 'induction-furnace' || trapType === 'gamma-pulse' || trapType === 'hemorrhage-dart' || trapType === 'kinetic-railgun') return 'heat';
   if (trapType === 'cryo-vent' || trapType === 'steam-autoclave') return 'frost';
   return null;
 }
@@ -920,8 +920,11 @@ export function createChamber(T, envMap = null) {
     const doorControls = [];
     const plaques = [];
     const chalkMarks = [];
-    const traps = createTrapRig(T);
+    const traps = createTrapRig(T, { useRealFloorTiles: true });
     group.add(traps.root);
+    const floorShellGroup = new T.Group();
+    const floorGridGroup = new T.Group();
+    const floorBreakTiles = [];
 
     for (let index = 0; index < 6; index++) {
       const axis = worldAxis(Math.floor(index / 2));
@@ -932,38 +935,43 @@ export function createChamber(T, envMap = null) {
       group.add(face);
       faces.push(face);
 
+      const isFloorFace = index === 4;
+      const shellTarget = isFloorFace ? floorShellGroup : face;
+      const gridTarget = isFloorFace ? floorGridGroup : face;
+      if (isFloorFace) face.add(floorShellGroup, floorGridGroup);
+
       // Structural hull wall (0.75 ft per room -> 1.5 ft crawlspace between opposing doors)
-      part(face, shell, 0, hullOuter, wallCenter, ROOM_SIZE_FEET, hullBorder, wallDepth, false);
-      part(face, shell, 0, -hullOuter, wallCenter, ROOM_SIZE_FEET, hullBorder, wallDepth, false);
-      part(face, shell, hullOuter, 0, wallCenter, hullBorder, hullOpeningHalf * 2, wallDepth, false);
-      part(face, shell, -hullOuter, 0, wallCenter, hullBorder, hullOpeningHalf * 2, wallDepth, false);
+      part(shellTarget, shell, 0, hullOuter, wallCenter, ROOM_SIZE_FEET, hullBorder, wallDepth, false);
+      part(shellTarget, shell, 0, -hullOuter, wallCenter, ROOM_SIZE_FEET, hullBorder, wallDepth, false);
+      part(shellTarget, shell, hullOuter, 0, wallCenter, hullBorder, hullOpeningHalf * 2, wallDepth, false);
+      part(shellTarget, shell, -hullOuter, 0, wallCenter, hullBorder, hullOpeningHalf * 2, wallDepth, false);
 
       // 0.75 ft brushed steel crawlspace duct walls (combine across ±7.75 ft to form 1.5 ft passage)
-      part(face, door, 0, HATCH / 2 + .04, ductCenter, HATCH + .16, .08, ductDepth, false);
-      part(face, door, 0, -HATCH / 2 - .04, ductCenter, HATCH + .16, .08, ductDepth, false);
-      part(face, door, HATCH / 2 + .04, 0, ductCenter, .08, HATCH, ductDepth, false);
-      part(face, door, -HATCH / 2 - .04, 0, ductCenter, .08, HATCH, ductDepth, false);
+      part(shellTarget, door, 0, HATCH / 2 + .04, ductCenter, HATCH + .16, .08, ductDepth, false);
+      part(shellTarget, door, 0, -HATCH / 2 - .04, ductCenter, HATCH + .16, .08, ductDepth, false);
+      part(shellTarget, door, HATCH / 2 + .04, 0, ductCenter, .08, HATCH, ductDepth, false);
+      part(shellTarget, door, -HATCH / 2 - .04, 0, ductCenter, .08, HATCH, ductDepth, false);
 
       // Stepped, clamped metal center seam where adjacent room hulls meet at ±7.75 ft
       const seamZ = PITCH_HALF - 0.045;
       for (const side of [-1, 1]) {
-        part(face, door, 0, side * (HATCH / 2 - .044), seamZ, HATCH - .008, .08, .075, false);
-        part(face, door, side * (HATCH / 2 - .044), 0, seamZ, .08, HATCH - .168, .075, false);
-        part(face, ribs, 0, side * (HATCH / 2 - .095), PITCH_HALF - .095, HATCH - .16, .032, .024, false);
-        part(face, ribs, side * (HATCH / 2 - .095), 0, PITCH_HALF - .095, .032, HATCH - .224, .024, false);
+        part(shellTarget, door, 0, side * (HATCH / 2 - .044), seamZ, HATCH - .008, .08, .075, false);
+        part(shellTarget, door, side * (HATCH / 2 - .044), 0, seamZ, .08, HATCH - .168, .075, false);
+        part(shellTarget, ribs, 0, side * (HATCH / 2 - .095), PITCH_HALF - .095, HATCH - .16, .032, .024, false);
+        part(shellTarget, ribs, side * (HATCH / 2 - .095), 0, PITCH_HALF - .095, .032, HATCH - .224, .024, false);
 
         for (const off of [-0.85, 0, 0.85]) {
-          part(face, ribs, off, side * (HATCH / 2 - .044), PITCH_HALF - .105, .24, .064, .044, false);
-          part(face, ribs, side * (HATCH / 2 - .044), off, PITCH_HALF - .105, .064, .24, .044, false);
+          part(shellTarget, ribs, off, side * (HATCH / 2 - .044), PITCH_HALF - .105, .24, .064, .044, false);
+          part(shellTarget, ribs, side * (HATCH / 2 - .044), off, PITCH_HALF - .105, .064, .24, .044, false);
         }
       }
       for (const sx of [-1, 1]) {
         for (const sy of [-1, 1]) {
-          part(face, ribs, sx * 1.54, sy * 1.54, PITCH_HALF - .105, .13, .13, .044, false);
+          part(shellTarget, ribs, sx * 1.54, sy * 1.54, PITCH_HALF - .105, .13, .13, .044, false);
           const clampBolt = new T.Mesh(bolt, steel);
           clampBolt.position.set(sx * 1.54, sy * 1.54, PITCH_HALF - .132);
           clampBolt.scale.set(0.45, 0.45, 0.45);
-          face.add(clampBolt);
+          shellTarget.add(clampBolt);
         }
       }
 
@@ -978,7 +986,7 @@ export function createChamber(T, envMap = null) {
         part(vg, ribs, 0, -.22, .006, 2.18, .04, .024, false);
         part(vg, ribs, -1.07, 0, .006, .04, .40, .024, false);
         part(vg, ribs, 1.07, 0, .006, .04, .40, .024, false);
-        face.add(vg);
+        shellTarget.add(vg);
       };
       addVent(0, HATCH / 2 - 0.014, Math.PI / 2, 0, 0);
       addVent(-HATCH / 2 + 0.014, 0, 0, Math.PI / 2, Math.PI / 2);
@@ -1022,7 +1030,7 @@ export function createChamber(T, envMap = null) {
             plaqueGroup.add(rivet);
           }
         }
-        face.add(plaqueGroup);
+        shellTarget.add(plaqueGroup);
         plaques.push({
           canvas: plaqueCanvas,
           bumpCanvas: plaqueBumpCanvas,
@@ -1039,9 +1047,20 @@ export function createChamber(T, envMap = null) {
       for (const x of [-1, 0, 1]) {
         for (const y of [-1, 0, 1]) {
           if (x || y) {
-            const p = part(face, frost, x * tile, y * tile, HALF + .02, panelSize, panelSize, .04, false);
-            p.rotation.z = (((x + 1) * 3 + (y + 1) * 5 + index) & 3) * (Math.PI / 2);
-            p.receiveShadow = true;
+            if (isFloorFace) {
+              const tileGroup = new T.Group();
+              tileGroup.position.set(x * tile, y * tile, HALF + .02);
+              const p = part(tileGroup, frost, 0, 0, 0, panelSize, panelSize, .04, false);
+              p.rotation.z = (((x + 1) * 3 + (y + 1) * 5 + index) & 3) * (Math.PI / 2);
+              p.receiveShadow = true;
+              part(tileGroup, shell, 0, 0, 0.06, panelSize, panelSize, 0.08, false);
+              face.add(tileGroup);
+              floorBreakTiles.push({ gx: x + 1, gz: y + 1, bx: x * tile, by: y * tile, bz: HALF + .02, group: tileGroup });
+            } else {
+              const p = part(face, frost, x * tile, y * tile, HALF + .02, panelSize, panelSize, .04, false);
+              p.rotation.z = (((x + 1) * 3 + (y + 1) * 5 + index) & 3) * (Math.PI / 2);
+              p.receiveShadow = true;
+            }
           }
         }
       }
@@ -1052,8 +1071,8 @@ export function createChamber(T, envMap = null) {
       const glDummy = new T.Object3D();
       let glIndex = 0;
       for (const side of [-1, 1]) {
-        part(face, grout, side * channelOffset, 0, HALF + .03, channelWidth, INTERIOR_SIZE_FEET, .02, false);
-        part(face, grout, 0, side * channelOffset, HALF + .03, INTERIOR_SIZE_FEET, channelWidth, .02, false);
+        part(gridTarget, grout, side * channelOffset, 0, HALF + .03, channelWidth, INTERIOR_SIZE_FEET, .02, false);
+        part(gridTarget, grout, 0, side * channelOffset, HALF + .03, INTERIOR_SIZE_FEET, channelWidth, .02, false);
         for (const seg of [-tile, 0, tile]) {
           glDummy.position.set(side * channelOffset, seg, HALF + .012);
           glDummy.scale.set(.16, 1.55, .015);
@@ -1066,8 +1085,8 @@ export function createChamber(T, envMap = null) {
           groutLights.setMatrixAt(glIndex++, glDummy.matrix);
         }
         for (const edge of [-1, 1]) {
-          part(face, ribs, side * channelOffset + edge * (channelWidth / 2), 0, HALF - .06, .07, INTERIOR_SIZE_FEET, .16, castShadows);
-          part(face, ribs, 0, side * channelOffset + edge * (channelWidth / 2), HALF - .06, INTERIOR_SIZE_FEET, .07, .16, castShadows);
+          part(gridTarget, ribs, side * channelOffset + edge * (channelWidth / 2), 0, HALF - .06, .07, INTERIOR_SIZE_FEET, .16, castShadows);
+          part(gridTarget, ribs, 0, side * channelOffset + edge * (channelWidth / 2), HALF - .06, INTERIOR_SIZE_FEET, .07, .16, castShadows);
         }
 
         // Perimeter corner structural girders
@@ -1075,21 +1094,21 @@ export function createChamber(T, envMap = null) {
         part(face, ribs, 0, side * (HALF - .14), HALF - .14, INTERIOR_SIZE_FEET, .28, .28, castShadows);
       }
       groutLights.instanceMatrix.needsUpdate = true;
-      face.add(groutLights);
+      gridTarget.add(groutLights);
 
       // Bronze-plated channel intersections with corner bolts
       for (const sx of [-1, 1]) {
         for (const sy of [-1, 1]) {
           const jx = sx * channelOffset;
           const jy = sy * channelOffset;
-          part(face, shell, jx, jy, HALF - .04, channelWidth + .04, channelWidth + .04, .16, castShadows);
-          part(face, bronze, jx, jy, HALF - .125, .38, .38, .04, castShadows);
+          part(gridTarget, shell, jx, jy, HALF - .04, channelWidth + .04, channelWidth + .04, .16, castShadows);
+          part(gridTarget, bronze, jx, jy, HALF - .125, .38, .38, .04, castShadows);
           for (const bx of [-0.14, 0.14]) {
             for (const by of [-0.14, 0.14]) {
               const jBolt = new T.Mesh(bolt, steel);
               jBolt.position.set(jx + bx, jy + by, HALF - .15);
               jBolt.scale.set(0.35, 0.35, 0.35);
-              face.add(jBolt);
+              gridTarget.add(jBolt);
             }
           }
         }
@@ -1120,31 +1139,43 @@ export function createChamber(T, envMap = null) {
         }
       }
       rungs.instanceMatrix.needsUpdate = true;
-      face.add(rungs);
+      gridTarget.add(rungs);
+
+      // Center hatch bay (surround, status LED, chalk mark, and hinged door)
+      let centerParent = face;
+      let centerZ = HALF;
+      if (isFloorFace) {
+        const centerTile = new T.Group();
+        centerTile.position.set(0, 0, HALF);
+        face.add(centerTile);
+        floorBreakTiles.push({ gx: 1, gz: 1, bx: 0, by: 0, bz: HALF, group: centerTile });
+        centerParent = centerTile;
+        centerZ = 0;
+      }
 
       // Wide matte-steel hatch surround & triple-stud trim framing the central hatch
       for (const side of [-1, 1]) {
-        part(face, door, 0, side * surroundCenter, HALF - .09, panelSize, surroundWidth, .20, castShadows);
-        part(face, door, side * surroundCenter, 0, HALF - .09, surroundWidth, HATCH, .20, castShadows);
-        part(face, ribs, 0, side * (panelSize / 2 - .03), HALF - .19, panelSize, .06, .05, castShadows);
-        part(face, ribs, side * (panelSize / 2 - .03), 0, HALF - .19, .06, panelSize, .05, castShadows);
+        part(centerParent, door, 0, side * surroundCenter, centerZ - .09, panelSize, surroundWidth, .20, castShadows);
+        part(centerParent, door, side * surroundCenter, 0, centerZ - .09, surroundWidth, HATCH, .20, castShadows);
+        part(centerParent, ribs, 0, side * (panelSize / 2 - .03), centerZ - .19, panelSize, .06, .05, castShadows);
+        part(centerParent, ribs, side * (panelSize / 2 - .03), 0, centerZ - .19, .06, panelSize, .05, castShadows);
 
         for (const studOff of [-0.13, 0, 0.13]) {
           const hStud = new T.Mesh(bolt, ribs);
-          hStud.position.set(studOff, side * surroundCenter, HALF - .20);
+          hStud.position.set(studOff, side * surroundCenter, centerZ - .20);
           hStud.scale.set(0.36, 0.36, 0.45);
-          face.add(hStud);
+          centerParent.add(hStud);
 
           const vStud = new T.Mesh(bolt, ribs);
-          vStud.position.set(side * surroundCenter, studOff, HALF - .20);
+          vStud.position.set(side * surroundCenter, studOff, centerZ - .20);
           vStud.scale.set(0.36, 0.36, 0.45);
-          face.add(vStud);
+          centerParent.add(vStud);
         }
       }
 
       // Slim status LED strip inset at top edge of stationary hatch surround
       const ledMat = new T.MeshBasicMaterial({ color: '#7bf5e3' });
-      const led = part(face, ledMat, 0, HATCH / 2 + surroundWidth - .08, HALF - .20, .85, .045, .03, false);
+      const led = part(centerParent, ledMat, 0, HATCH / 2 + surroundWidth - .08, centerZ - .20, .85, .045, .03, false);
       statusBars.push(led);
 
       if (includePlaques) {
@@ -1160,17 +1191,17 @@ export function createChamber(T, envMap = null) {
           opacity: 0.92
         });
         const chalkMesh = new T.Mesh(new T.PlaneGeometry(1.65, 0.52), chalkMat);
-        chalkMesh.position.set(0, HATCH / 2 + surroundWidth * 0.45, HALF - 0.198);
+        chalkMesh.position.set(0, HATCH / 2 + surroundWidth * 0.45, centerZ - 0.198);
         chalkMesh.rotation.y = Math.PI;
         chalkMesh.visible = false;
-        face.add(chalkMesh);
+        centerParent.add(chalkMesh);
         chalkMarks.push({ mesh: chalkMesh, canvas: chalkCanvas, texture: chalkTex, mark: null });
       }
 
       // Hinged bulkhead hatch door assembly (pivots inward into the room along -X edge)
       const hingePivot = new T.Group();
-      hingePivot.position.set(-HATCH / 2, 0, HALF - .02);
-      face.add(hingePivot);
+      hingePivot.position.set(-HATCH / 2, 0, centerZ - .02);
+      centerParent.add(hingePivot);
 
       const leaf = new T.Group();
       leaf.position.set(HATCH / 2, 0, -.04);
@@ -1220,7 +1251,7 @@ export function createChamber(T, envMap = null) {
       doorControls.push({ hingePivot, wheelGroup, backWheelGroup });
     }
 
-    return { group, frost, groutLightMat, faces, hatches, statusBars, doorControls, plaques, chalkMarks, traps };
+    return { group, frost, groutLightMat, faces, hatches, statusBars, doorControls, plaques, chalkMarks, traps, floorShellGroup, floorGridGroup, floorBreakTiles };
   }
 
   const primary = buildRig(true, true);
@@ -1352,10 +1383,58 @@ export function createChamber(T, envMap = null) {
     const shift = closure * (HALF - 0.52);
     rig.faces[2].position.x = shift;
     rig.faces[3].position.x = -shift;
+    const abyssOpen = Boolean(rig.traps.isAbyssVisible?.() && rig.traps.getAbyssDropDepth?.() > 0.01);
+    const mangleHatch = rig.traps.isMangleVisible?.() ? (rig.traps.getMangleHatchDrop?.() ?? 0) : 0;
+    rig.faces[4].visible = true;
+    if (!abyssOpen && mangleHatch <= 0.01) {
+      rig.floorShellGroup.visible = true;
+      rig.floorGridGroup.visible = true;
+      rig.floorGridGroup.position.z = 0;
+      for (let i = 0; i < rig.floorBreakTiles.length; i++) {
+        const tile = rig.floorBreakTiles[i];
+        tile.group.position.set(tile.bx, tile.by, tile.bz);
+        tile.group.rotation.set(0, 0, 0);
+      }
+    } else if (!abyssOpen && mangleHatch > 0.01) {
+      // Mangle rollers: drop ONLY the real center floor hatch into the pit while keeping all 8 floor panels intact
+      rig.floorShellGroup.visible = false;
+      rig.floorGridGroup.visible = true;
+      rig.floorGridGroup.position.z = 0;
+      for (let i = 0; i < rig.floorBreakTiles.length; i++) {
+        const tile = rig.floorBreakTiles[i];
+        if (tile.gx === 1 && tile.gz === 1) {
+          tile.group.position.set(tile.bx, tile.by, tile.bz + mangleHatch * 14);
+          tile.group.rotation.set(mangleHatch * 1.1, 0, mangleHatch * 0.4);
+        } else {
+          tile.group.position.set(tile.bx, tile.by, tile.bz);
+          tile.group.rotation.set(0, 0, 0);
+        }
+      }
+    } else {
+      rig.floorShellGroup.visible = false;
+      const states = rig.traps.getAbyssTileStates?.();
+      if (states) {
+        for (let i = 0; i < rig.floorBreakTiles.length; i++) {
+          const tile = rig.floorBreakTiles[i];
+          for (let j = 0; j < states.length; j++) {
+            const s = states[j];
+            if (s.gx === tile.gx && s.gz === tile.gz) {
+              tile.group.position.set(tile.bx + s.dx, tile.by + s.dz, tile.bz + s.dropY);
+              tile.group.rotation.set(s.rx, s.rz, 0);
+              break;
+            }
+          }
+        }
+      }
+      const gridDropY = rig.traps.getAbyssGridDropY?.() ?? 0;
+      rig.floorGridGroup.position.z = gridDropY;
+      rig.floorGridGroup.visible = gridDropY < 44;
+    }
   }
 
   function applyRoomState(rig, room, openStates, trapType) {
     const hex = roomColorHex(room);
+    if (rig === primary) baseRoomColor.set(hex);
     rig.frost.color.set(hex);
     rig.frost.emissive.set(hex);
     rig.groutLightMat.color.set(hex).lerp(GROUT_BLEND, 0.25);
@@ -1549,10 +1628,16 @@ export function createChamber(T, envMap = null) {
       fallenFigure.userData.resetPose?.();
       fallenFigure.visible = true;
     },
+    setFallenVerticalOffset(dy = 0) {
+      fallenFigure.position.y = -HALF + 0.02 + dy;
+    },
     setFallenHeadVisible(visible) {
       fallenFigure.userData.setHeadVisible?.(visible);
     },
-    updateFallenPose(phase, elapsed, trapType, dtSec = null) {
+    getFloodDepth() {
+      return primary.traps.getFloodDepth?.() ?? null;
+    },
+    updateFallenPose(phase, elapsed, trapType, dtSec = null, waterDepth = null) {
       fallenFigure.userData.setPose?.(
         phase,
         elapsed,
@@ -1560,7 +1645,8 @@ export function createChamber(T, envMap = null) {
         dtSec,
         fallenFigure.position.x,
         fallenFigure.position.z,
-        fallenFigure.rotation.y
+        fallenFigure.rotation.y,
+        waterDepth
       );
     },
     getFallenFocus(out) {
@@ -1577,6 +1663,7 @@ export function createChamber(T, envMap = null) {
       return out;
     },
     hideFallen() {
+      fallenFigure.position.y = -HALF + 0.02;
       fallenFigure.userData.setHeadVisible?.(true);
       fallenFigure.visible = false;
     },

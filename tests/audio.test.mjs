@@ -96,12 +96,20 @@ test('P8-01 createTerminalAudio degrades safely without Web Audio in Node', () =
   audio.trapSequence('abyss-drop');
   audio.trapSequence('sentry-turrets');
   audio.trapSequence('hemorrhage-dart');
+  audio.trapSequence('vacuum-breach');
+  audio.trapSequence('iron-maiden');
+  audio.trapSequence('locust-swarm');
+  audio.trapSequence('mangle-rollers');
+  audio.trapSequence('kinetic-railgun');
+  audio.trapSequence('centrifuge-room');
   for (const type of [
     'ferrofluid-orb', 'flamethrower', 'acid-spray', 'spike-array',
     'laser-grid', 'cryo-vent', 'gravity-well', 'tesla-arc', 'sonic-shatter', 'wall-press',
     'chain-hooks', 'pendulum-scythes', 'shrapnel-vortex', 'needle-loom', 'steam-autoclave',
     'induction-furnace', 'floor-maw', 'flood-chamber', 'sentinel-sphere', 'gamma-pulse',
-    'abyss-drop', 'sentry-turrets', 'hemorrhage-dart'
+    'abyss-drop', 'sentry-turrets', 'hemorrhage-dart',
+    'vacuum-breach', 'iron-maiden', 'locust-swarm',
+    'mangle-rollers', 'kinetic-railgun', 'centrifuge-room'
   ]) {
     audio.trapTell(type);
   }

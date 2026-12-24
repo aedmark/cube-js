@@ -12,7 +12,9 @@ export const TRAP_TYPES = Object.freeze([
   'cryo-vent', 'gravity-well', 'tesla-arc', 'sonic-shatter', 'wall-press',
   'chain-hooks', 'pendulum-scythes', 'shrapnel-vortex', 'needle-loom', 'steam-autoclave',
   'induction-furnace', 'floor-maw', 'flood-chamber', 'sentinel-sphere', 'gamma-pulse',
-  'abyss-drop', 'sentry-turrets', 'hemorrhage-dart'
+  'abyss-drop', 'sentry-turrets', 'hemorrhage-dart',
+  'vacuum-breach', 'iron-maiden', 'locust-swarm',
+  'mangle-rollers', 'kinetic-railgun', 'centrifuge-room'
 ]);
 export const TRAP_SENSORS = Object.freeze({
   'ferrofluid-orb': 'sound',
@@ -37,7 +39,13 @@ export const TRAP_SENSORS = Object.freeze({
   'gamma-pulse': 'thermal',
   'abyss-drop': 'motion',
   'sentry-turrets': 'motion',
-  'hemorrhage-dart': 'thermal'
+  'hemorrhage-dart': 'thermal',
+  'vacuum-breach': 'motion',
+  'iron-maiden': 'motion',
+  'locust-swarm': 'sound',
+  'mangle-rollers': 'motion',
+  'kinetic-railgun': 'thermal',
+  'centrifuge-room': 'sound'
 });
 const FILM_CODES = ['517', '478', '565'];
 const EXIT_DOCK_CODES = Object.freeze({

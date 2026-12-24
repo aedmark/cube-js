@@ -1,10 +1,10 @@
 # Session handoff
 
-Last updated: 2026-12-13
+Last updated: 2026-12-23
 
 ## Current state
 
-There is no active session owner. The explorer covers Phases 1–23 (`P1-01` through `P23-06`, with Phases `1`–`21` committed on `main` at `4af969e` and Phases `22`–`23` complete across `src/traps/rig-acoustic.mjs` and `src/traps/rig-cinema.mjs` in the working tree); no git remote is configured yet for pushing. Features include `src/traps/` (`rig-classic.mjs`, `rig-expanded.mjs`, `rig-acoustic.mjs`, `rig-cinema.mjs`) and `src/first-person/` submodules, audio on by default (`cube-audio` preference in `localStorage`, unlocked on first user gesture), expanded headless Playwright smoke coverage, Seeded / Daily Cube Challenge Mode (`?seed=`), the Canon 1-Exit vs. 6-Exit Patrol toggle resolving `T-001` under `D-026`, persisted per-room trap aftermath & fallen silhouettes, diegetic crawlspace thermal tells + warm probes (`G` flare), coarse-pointer / opt-in touch First-person controls, Phase 21 acoustic stealth & echo mechanics (`sound`-sensor gating, quiet-latch vs. loud hatch cranking, `[data-boot-hud]` noise meter, `Shift` breath-hold, armed-chamber heartbeat, `K` bulkhead knock echo/decoy probing), and 23 procedural traps. Its directory uses the Manifold documentation structure and extended checker (`tools/check_docs.py`) for P1-02 and P6-03. The initial room is (13, 19, 16) on Canon seed and the cutaway opens on Z = 16 so the example room is visible.
+There is no active session owner. The explorer covers Phases 1–15 and 17–24 (`P1-01`–`P15-04`, `P17-01`–`P24-06`; Phase 16 multiplayer/Twitch remains unchecked), published to `origin` (`https://github.com/aedmark/cube-js`, `main`). Features include `src/traps/` (`shared.mjs`, `fallen-figure.mjs`, `rig-classic.mjs`, `rig-expanded.mjs`, `rig-acoustic.mjs`, `rig-cinema.mjs`, and `rig-horror.mjs`) and `src/first-person/` submodules, audio on by default (`cube-audio` preference in `localStorage`, unlocked on first user gesture), expanded headless Playwright smoke coverage, Seeded / Daily Cube Challenge Mode (`?seed=`), the Canon 1-Exit vs. 6-Exit Patrol toggle resolving `T-001` under `D-026`, persisted per-room trap aftermath & fallen silhouettes, diegetic crawlspace thermal tells + warm probes (`G` flare), coarse-pointer / opt-in touch First-person controls, Phase 21 acoustic stealth & echo mechanics (`sound`-sensor gating, quiet-latch vs. loud hatch cranking, `[data-boot-hud]` noise meter, `Shift` breath-hold, armed-chamber heartbeat, `K` bulkhead knock echo/decoy probing), and 29 procedural traps. Its directory uses the Manifold documentation structure and extended checker (`tools/check_docs.py`) for P1-02 and P6-03. The initial room is (13, 19, 16) on Canon seed and the cutaway opens on Z = 16 so the example room is visible.
 
 See [README.md](../README.md) for local use and [TESTING.md](TESTING.md) for verification. The project is local. Its scope is the starting lattice as recorded in D-001. D-014 and D-019 reconcile *The Cube design* and the screenplay with a 15.5-foot lattice pitch (403-foot lattice, 15.5-foot clearance, 434-foot shell) and a 14-foot clear chamber interior separated by a 1.5-foot mechanical crawlspace between opposing hatch doors. D-018 models prime-power traps, all four film trap mechanisms, threshold plaque inspection inside the crawlspace, and death-cam recovery. D-024 adds the 1987 NTSC/CRT monitor presentation with selectable P31/P3/P11 phosphor palettes and `src/audio.mjs`, D-025 makes all six composite face-center inner exits decipherable and traversable in First person, and D-026 adds the runtime Canon 1-Exit vs. 6-Exit Patrol toggle resolving `T-001` in [DECISIONS.md](DECISIONS.md).
 
@@ -12,12 +12,17 @@ Bridge cycle and Lattice motion share the 8-minute simulated cadence over a 24-h
 
 ## Verified
 
-- `npm test` (`81/81`), `node --test tests/traps.test.mjs tests/ragdoll.test.mjs` (`4/4`), and `npm run test:smoke` (`1/1`, covering `[data-quick-enter]` `Enter room`, live `flamethrower` Trap Sandbox trigger + return, and `Survival`/`Ironman` toggles in headless SwiftShader Chromium with zero console/page errors) — `86/86` passing across all 14 files in `tests/`.
-- `npm run build`: verified static packaging into `build/` (`32` files, `28` modulepreloads including `src/traps/rig-acoustic.mjs`, `src/traps/rig-cinema.mjs`, and `src/first-person/`, ignored by git, cleaned up afterwards).
+- `npm test` (`81/81`) and `node --test tests/traps.test.mjs tests/ragdoll.test.mjs` (`5/5`) — `86/86` passing across the Node regression suites.
+- `npm run test:smoke`: timed out at `tests/smoke.test.mjs:150` (waiting for `press E to open Door B` under SwiftShader) due to heavy host CPU load (`load average: 57.01` on 24 cores; Playwright diagnostic confirmed zero console/page errors). Rerun `npm run test:smoke` when host load settles.
+- `npm run build`: verified static packaging into `build/` (`33` files, `29` modulepreloads including `src/traps/rig-horror.mjs`, ignored by git, cleaned up afterwards).
 - `python3 tools/check_docs.py` (`npm run check:docs`): 0 errors and 0 warnings across 13 files.
 - Interactive manual playtesting in Chromium (non-headless WebGL & Web Audio) verified ambient hum balance, `phosphorMix: 0` in First person, real-wall `wall-press` crush camera, vertical climbing, and escape gating; other browsers and physical mobile devices remain unverified.
 
 ## Session log
+
+### Session 26: 2026-12-23: Phase 24 horror cinema traps and trap choreography polish
+
+Added Phase 24 (`P24-01`–`P24-06`) in `src/traps/rig-horror.mjs` (bringing the trap rig to 29 procedural traps) across `src/traps.mjs`, `src/traps/fallen-figure.mjs`, `src/traps/shared.mjs`, `src/chamber.mjs`, `src/first-person.mjs`, `src/first-person/survival.mjs`, `src/lattice.mjs`, `src/ragdoll.mjs`, `src/audio.mjs`, `tests/traps.test.mjs`, and `tests/audio.test.mjs`: `vacuum-breach` (face-first hull-breach grate with 2-stage flesh strip and bone suction), `iron-maiden` (floor-seam telegraph, stationary back shell with front-hinged doors and inward spikes, third-person slam/flop), `locust-swarm` (320 metallic micro-scarabs stripping to skeleton), `mangle-rollers` (first-person wrist-clasp/chain hoist framing into early wide cut showing the real center floor hatch drop away and recessed spiked rollers rise), `kinetic-railgun` (extruded see-through chest tunnel with glowing cauterized rims, front-three-quarter Beat 2 cut, and landed-body blood pool tracking), and `centrifuge-room` (8 interlocking steel staves assimilating into a spinning smooth drum wall, live Verlet ragdoll tumbling radially inside the cylinder, horizontal smeared crimson wall bands, stave lock-in audio, and landed-body blood pool tracking). Overhauled earlier Phase 23 traps: `abyss-drop` neutral lighting, real floor panel breakaway/reverse reassembly, extended fall watch, and smoothed aftermath orbit; `sentry-turrets` ED-209 overkill with brass casings, arterial exit slugs, giblets, and smoothed aftermath orbit; and `hemorrhage-dart` real arm/hand dart pull-out, escalating alarm, and 12-dart omni-directional volley. Synced `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/HANDOFF.md`, and archived Session 16 to [archive/README.md](archive/README.md).
 
 ### Session 25: 2026-12-12: Audio on by default and Phases 18–20 (`P18-01`–`P20-02`)
 
@@ -54,9 +59,5 @@ Replaced the decoder’s interpolated triangle with fixed markers and signed X, 
 ### Session 17: 2026-12-04: Side-wall exit
 
 Mapped Cube coordinates consistently across views and aligned the shared side-wall hatch with the bridge’s lateral docking position. See D-015.
-
-### Session 16: 2026-12-04: Adopt the design scale
-
-Applied D-014 to the shared room pitch, panel planes, shell boundary, and readouts. The tour identifies the design document as the source for the worked room code.
 
 See the [archive](archive/README.md) for earlier sessions.

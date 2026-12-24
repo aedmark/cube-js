@@ -791,44 +791,150 @@ export function createTerminalAudio() {
         tone(78, 42, 0.25, 'triangle', 0.18, pinAt, 240, true);
         noiseBurst(0.025, 1600, 1.8, 0.14, pinAt, true);
       }
-      filteredNoiseSweep(Math.max(0.5, hit - 0.12), 260, 720, 2.2, 0.11, 0.14, true);
+      // Twin counter-rotating turbine spin-up + rising steel whine + intake air vortex
+      const spinDur = Math.max(0.5, hit - 0.18);
+      tone(42, 195, spinDur, 'sawtooth', 0.16, 0.18, 720, true);
+      tone(54, 248, spinDur, 'sawtooth', 0.11, 0.18, 1100, true);
+      tone(210, 940, spinDur, 'triangle', 0.08, 0.18, 2200, true);
+      filteredNoiseSweep(Math.max(0.5, hit - 0.16), 260, 1850, 1.8, 0.16, 0.16, true);
+      // Accelerating blade-chop air-slice pulses as the counter-auger reaches full RPM
+      let pulseAt = 0.30;
+      const pulseEnd = hit - 0.08;
+      for (let i = 0; i < 12 && pulseAt < pulseEnd; i++) {
+        const u = i / 11;
+        noiseBurst(0.018, 2200 + u * 2000, 2.2, 0.11 + u * 0.07, pulseAt, true);
+        tone(1200 + u * 1400, 980 + u * 900, 0.045, 'triangle', 0.045 + u * 0.03, pulseAt, 2800, true);
+        pulseAt += 0.24 - u * 0.175;
+      }
     } else if (trapType === 'flood-chamber') {
-      for (const slamAt of [0.06, 0.28]) {
-        tone(84, 34, 0.20, 'triangle', 0.18, slamAt, 220, true);
-        noiseBurst(0.03, 1400, 1.8, 0.14, slamAt, true);
+      const cutAt = TRAP_CUTSCENE_TIMING.FLOOD_CUT_AT;
+      for (const slamAt of [0.06, 0.26]) {
+        tone(84, 34, 0.22, 'triangle', 0.20, slamAt, 220, true);
+        noiseBurst(0.032, 1400, 1.8, 0.16, slamAt, true);
       }
-      filteredNoiseSweep(Math.max(0.5, hit - 0.10), 1600, 620, 1.4, 0.16, 0.10, true);
+      // Corner waterfall pour starts at 0.38s -> muffled underwater pressure at 4.30s -> 5 panicked breath-bubble gasps
+      filteredNoiseSweep(5.65, 1750, 480, 1.3, 0.22, 0.38, true);
+      tone(58, 36, Math.max(0.5, cutAt - 4.30), 'sine', 0.16, 4.30, 140, true);
+      filteredNoiseSweep(Math.max(0.5, cutAt - 4.30), 320, 150, 2.2, 0.14, 4.30, true);
+      for (const [idx, gAt] of [4.55, 5.20, 5.85, 6.45, 7.05].entries()) {
+        tone(320 + idx * 45, 760 + idx * 55, 0.11, 'sine', 0.10, gAt, 0, true);
+        tone(420 + idx * 50, 920 + idx * 40, 0.09, 'sine', 0.08, gAt + 0.07, 0, true);
+        noiseBurst(0.03, 620, 2.4, 0.09, gAt + 0.02, true);
+      }
     } else if (trapType === 'sentinel-sphere') {
-      filteredNoiseSweep(0.85, 680, 1240, 2.8, 0.09, 0.08, true);
-      filteredNoiseSweep(0.85, 1320, 760, 2.8, 0.10, 0.95, true);
-      noiseBurst(0.015, 3800, 3.0, 0.16, Math.max(0.1, hit - 0.12), true);
-      tone(2200, 2900, 0.08, 'triangle', 0.08, Math.max(0.1, hit - 0.12), 0, true);
-    } else if (trapType === 'gamma-pulse') {
-      tone(72, 48, 0.75, 'sawtooth', 0.14, 0.06, 220, true);
-      for (const clickAt of [0.18, 0.42, 0.62, 0.78, 0.92, 1.04, 1.15, 1.24, 1.32, 1.39]) {
-        if (clickAt < hit) noiseBurst(0.008, 4200, 3.8, 0.14, clickAt, true);
+      const lungeAt = TRAP_CUTSCENE_TIMING.SPHERE_LUNGE_AT;
+      const latchAt = TRAP_CUTSCENE_TIMING.SPHERE_LATCH_AT;
+      // 4 sweeping Doppler metallic whines as the chrome sphere swoops around the chamber
+      for (const [idx, sAt] of [0.10, 0.95, 1.80, 2.65].entries()) {
+        const upSweep = (idx & 1) === 0;
+        filteredNoiseSweep(0.75, upSweep ? 620 : 1420, upSweep ? 1380 : 680, 2.8, 0.11, sAt, true);
+        tone(upSweep ? 420 : 780, upSweep ? 760 : 410, 0.72, 'sine', 0.055, sAt, 0, true);
       }
+      // Prong deployment snap + screaming lunge whoosh straight at the forehead
+      noiseBurst(0.018, 3800, 3.0, 0.18, 3.18, true);
+      tone(2200, 2900, 0.09, 'triangle', 0.10, 3.18, 0, true);
+      filteredNoiseSweep(Math.max(0.2, latchAt - lungeAt), 920, 2800, 2.0, 0.20, lungeAt, true);
+    } else if (trapType === 'gamma-pulse') {
+      const dropStart = TRAP_CUTSCENE_TIMING.GAMMA_DROP_START;
+      const openAt = TRAP_CUTSCENE_TIMING.GAMMA_OPEN_AT;
+      const flashAt = TRAP_CUTSCENE_TIMING.GAMMA_FLASH_AT;
+      // 5 panicked footsteps sprinting into the corner
+      for (const stepAt of [0.12, 0.34, 0.56, 0.78, 1.00]) {
+        tone(95, 38, 0.09, 'sine', 0.16, stepAt, 0, true);
+        noiseBurst(0.018, 920, 1.8, 0.10, stepAt, true);
+      }
+      // Heavy hydraulic core drop & bottom stop clunk
+      filteredNoiseSweep(1.25, 1100, 320, 2.0, 0.18, dropStart, true);
+      tone(68, 28, 0.28, 'triangle', 0.24, dropStart + 1.25, 200, true);
+      noiseBurst(0.032, 1300, 1.6, 0.20, dropStart + 1.25, true);
+      // Accelerating Geiger clicks + lead shutter crank-open
+      for (const clickAt of [1.40, 1.68, 1.92, 2.12, 2.28, 2.42, 2.54, 2.64, 2.72, 2.80]) {
+        noiseBurst(0.009, 4200, 3.8, 0.16, clickAt, true);
+      }
+      filteredNoiseSweep(Math.max(0.3, flashAt - openAt), 380, 1450, 2.2, 0.18, openAt, true);
+      tone(72, 142, Math.max(0.3, flashAt - openAt), 'sawtooth', 0.14, openAt, 320, true);
     } else if (trapType === 'abyss-drop') {
-      tone(58, 36, 1.2, 'sawtooth', 0.08, 0.10, 180, true);
-      for (const boltAt of [0.18, 0.54, 0.92, 1.32]) {
-        if (boltAt < hit) {
-          noiseBurst(0.022, 2600, 2.0, 0.22, boltAt, true);
-          tone(145, 52, 0.14, 'triangle', 0.18, boltAt, 280, true);
-        }
+      tone(58, 36, 1.8, 'sawtooth', 0.08, 0.10, 180, true);
+      for (const boltAt of [0.15, 0.35, 0.55, 0.75]) {
+        noiseBurst(0.022, 2600, 2.0, 0.22, boltAt, true);
+        tone(145, 52, 0.14, 'triangle', 0.18, boltAt, 280, true);
+      }
+      // 9 staggered breakaway floor panels + deeper heavy hinge-snap on center floor hatch door (2.45s)
+      for (const [idx, pAt] of [0.55, 0.80, 1.05, 1.30, 1.55, 1.80, 2.05, 2.25, 2.45].entries()) {
+        const isHatch = idx === 8;
+        noiseBurst(isHatch ? 0.045 : 0.024, isHatch ? 1200 : 1850, 1.8, isHatch ? 0.26 : 0.15, pAt, true);
+        tone(isHatch ? 110 : 140 - idx * 6, isHatch ? 30 : 42, isHatch ? 0.32 : 0.16, 'triangle', isHatch ? 0.24 : 0.13, pAt, 320, true);
       }
     } else if (trapType === 'sentry-turrets') {
-      tone(110, 48, 0.22, 'triangle', 0.16, 0.06, 260, true);
-      noiseBurst(0.02, 1800, 2.0, 0.14, 0.06, true);
-      tone(520, 740, 0.65, 'sine', 0.06, 0.22, 0, true);
-      tone(1820, 1820, 0.08, 'sine', 0.10, 0.96, 0, true);
-      tone(2080, 2080, 0.10, 'sine', 0.11, Math.max(0.1, hit - 0.14), 0, true);
+      // Heavy ceiling bay unlatch + hydraulic drop + dual servo whirs + 3 escalating target-lock beeps + bolt chamber KA-CHUNK
+      tone(92, 34, 0.26, 'triangle', 0.22, 0.02, 260, true);
+      noiseBurst(0.032, 1650, 1.8, 0.18, 0.02, true);
+      filteredNoiseSweep(0.45, 520, 1180, 2.2, 0.12, 0.08, true);
+      tone(520, 740, 0.55, 'sine', 0.08, 0.22, 0, true);
+      tone(1620, 1620, 0.07, 'sine', 0.12, 0.78, 0, true);
+      tone(1840, 1840, 0.07, 'sine', 0.13, 1.04, 0, true);
+      tone(2120, 2120, 0.10, 'sine', 0.15, Math.max(0.1, hit - 0.28), 0, true);
+      tone(140, 48, 0.09, 'sawtooth', 0.20, Math.max(0.1, hit - 0.14), 480, true);
+      noiseBurst(0.022, 2100, 1.6, 0.22, Math.max(0.1, hit - 0.14), true);
+    } else if (trapType === 'vacuum-breach') {
+      // Iris shutter unlatch + hurricane intake wind roar
+      tone(120, 48, 0.22, 'triangle', 0.22, 0.04, 280, true);
+      noiseBurst(0.032, 1800, 1.8, 0.20, 0.04, true);
+      filteredNoiseSweep(Math.max(0.8, hit), 420, 1950, 1.4, 0.26, 0.08, true);
+    } else if (trapType === 'iron-maiden') {
+      // Floor-seam warning unlatch + steam hiss + heavy iron rise
+      tone(155, 62, 0.18, 'triangle', 0.24, 0.02, 320, true);
+      noiseBurst(0.036, 1850, 1.5, 0.22, 0.02, true);
+      filteredNoiseSweep(0.45, 2200, 980, 1.6, 0.16, 0.05, true);
+      tone(68, 42, 0.90, 'sawtooth', 0.18, 0.35, 220, true);
+      filteredNoiseSweep(0.90, 280, 620, 1.8, 0.20, 0.35, true);
+    } else if (trapType === 'locust-swarm') {
+      // Four louver vents hiss open + rising frantic metallic chittering
+      noiseBurst(0.045, 2400, 1.6, 0.20, 0.02, true);
+      filteredNoiseSweep(Math.max(0.8, hit), 1200, 4200, 2.4, 0.18, 0.08, true);
+      for (let c = 0; c < 10; c++) {
+        tone(2200 + (c % 4) * 480, 1800, 0.032, 'square', 0.065, 0.25 + c * 0.12, 0, true);
+      }
+    } else if (trapType === 'mangle-rollers') {
+      // Ceiling chain whip & wrist shackle clack + 6 ratcheting hoist winch clicks + hatch drop + hydraulic grinder lift
+      noiseBurst(0.032, 2600, 2.2, 0.24, 0.04, true);
+      tone(980, 340, 0.12, 'triangle', 0.22, 0.18, 0, true);
+      for (let r = 0; r < 6; r++) {
+        const at = 0.55 + r * 0.18;
+        noiseBurst(0.018, 2100 + r * 90, 2.6, 0.18, at, true);
+        tone(340 + r * 24, 180, 0.05, 'square', 0.10, at, 0, true);
+      }
+      const hatchDropAt = TRAP_CUTSCENE_TIMING.MANGLE_HATCH_DROP_AT;
+      tone(120, 34, 0.34, 'triangle', 0.32, hatchDropAt, 280, true);
+      noiseBurst(0.045, 1450, 1.4, 0.28, hatchDropAt, true);
+      tone(58, 92, 0.55, 'sawtooth', 0.20, hatchDropAt + 0.35, 220, true);
+      filteredNoiseSweep(0.55, 280, 720, 1.8, 0.18, hatchDropAt + 0.35, true);
+    } else if (trapType === 'kinetic-railgun') {
+      // Twin-rail capacitor whine screaming upward in pitch
+      tone(180, 2650, Math.max(0.9, hit), 'sine', 0.20, 0.04, 0, true);
+      tone(90, 1320, Math.max(0.9, hit), 'sawtooth', 0.10, 0.04, 800, true);
+      noiseBurst(0.024, 3200, 2.2, 0.14, 0.15, true);
+    } else if (trapType === 'centrifuge-room') {
+      // Massive floor bearing unlock + 4 staggered steel barrel stave lock-in clanks + rising turbine spin rumble
+      tone(48, 145, Math.max(1.0, hit), 'sawtooth', 0.20, 0.02, 260, true);
+      filteredNoiseSweep(Math.max(1.0, hit), 220, 1420, 1.6, 0.20, 0.06, true);
+      for (let s = 0; s < 4; s++) {
+        const at = 0.18 + s * 0.20;
+        noiseBurst(0.036, 1180 + s * 110, 1.8, 0.26, at, true);
+        tone(145 - s * 10, 52, 0.16, 'triangle', 0.26, at, 320, true);
+      }
     } else if (trapType === 'hemorrhage-dart') {
-      const dartAt = hit * 0.35;
-      const strikeAt = hit * 0.70;
-      noiseBurst(0.015, 3600, 2.8, 0.16, dartAt, true);
-      filteredNoiseSweep(0.24, 3400, 1200, 2.6, 0.14, dartAt + 0.01, true);
-      tone(135, 52, 0.09, 'triangle', 0.16, strikeAt, 240, true);
-      filteredNoiseSweep(Math.max(0.3, hit - strikeAt), 1400, 2600, 2.2, 0.09, strikeAt + 0.02, true);
+      const strikeAt = TRAP_CUTSCENE_TIMING.DART_STRIKE_AT;
+      const pullAt = TRAP_CUTSCENE_TIMING.DART_PULL_AT;
+      // Loud initial hazard chirp + compressed-air dart fire + chest thump
+      tone(1950, 1950, 0.09, 'square', 0.22, 0.02, 0, true);
+      noiseBurst(0.018, 3600, 2.6, 0.18, 0.12, true);
+      filteredNoiseSweep(0.32, 3400, 1200, 2.4, 0.16, 0.12, true);
+      tone(135, 48, 0.11, 'triangle', 0.20, strikeAt, 240, true);
+      // Wet squelch pull-out + pressurized glass ampoule hiss
+      tone(280, 95, 0.16, 'sine', 0.14, pullAt, 0, true);
+      noiseBurst(0.045, 920, 1.5, 0.16, pullAt + 0.02, true);
+      filteredNoiseSweep(0.55, 1600, 2900, 2.6, 0.10, pullAt + 0.14, true);
     } else if (trapType === 'flamethrower') {
       // Heavy overhead bulkhead port unlatch + low hydraulic barrel groan + steel lock-in + warm pilot snaps
       tone(82, 28, 0.26, 'sine', 0.28, 0.0, 0, true);
@@ -1094,73 +1200,251 @@ export function createTerminalAudio() {
       }
       return;
     } else if (trapType === 'floor-maw') {
-      // Overhead counter-auger hydraulic drop from ceiling shaft + shredding grind + piece clatter & retraction
-      tone(58, 38, 0.55, 'sawtooth', 0.20, hit, 320, true);
-      filteredNoiseSweep(0.48, 2200, 480, 1.6, 0.22, hit, true);
-      tone(74, 24, 0.42, 'sine', 0.32, hit + 0.42, 0, true);
-      noiseBurst(0.05, 2400, 1.4, 0.28, hit + 0.42, true);
-      tone(86, 52, 2.0, 'sawtooth', 0.18, hit + 0.45, 420, true);
-      filteredNoiseSweep(2.0, 2100, 620, 1.8, 0.20, hit + 0.45, true);
-      for (const sparkOff of [0.22, 0.58, 0.96, 1.40, 1.85]) {
-        noiseBurst(0.018, 3600, 2.4, 0.11, hit + sparkOff, true);
+      // Hydraulic plunge at full RPM with screaming steel counter-rotating blades
+      tone(195, 165, 0.45, 'sawtooth', 0.18, hit, 920, true);
+      tone(248, 212, 0.45, 'sawtooth', 0.13, hit, 1300, true);
+      tone(1680, 2450, 0.44, 'triangle', 0.10, hit + 0.02, 3200, true);
+      tone(980, 1420, 0.44, 'sawtooth', 0.08, hit + 0.02, 2400, true);
+      filteredNoiseSweep(0.48, 2600, 520, 1.5, 0.24, hit, true);
+      // Contact impact + wet visceral shred crunch
+      tone(74, 22, 0.44, 'sine', 0.34, hit + 0.42, 0, true);
+      noiseBurst(0.055, 2400, 1.3, 0.30, hit + 0.42, true);
+      filteredNoiseSweep(0.38, 2800, 460, 1.2, 0.28, hit + 0.42, true);
+      // Sustained dissonant counter-rotating blade roar & terrifying metallic shriek harmonics
+      tone(168, 132, 2.0, 'sawtooth', 0.19, hit + 0.45, 760, true);
+      tone(216, 170, 2.0, 'sawtooth', 0.13, hit + 0.45, 1180, true);
+      tone(1920, 1340, 1.9, 'triangle', 0.085, hit + 0.45, 2900, true);
+      tone(2580, 1820, 1.85, 'triangle', 0.065, hit + 0.48, 3400, true);
+      filteredNoiseSweep(2.0, 2500, 680, 1.7, 0.22, hit + 0.45, true);
+      // Rapid steel-blade chop & spark bursts during shred
+      for (let i = 0; i < 11; i++) {
+        const bOff = 0.45 + i * 0.185;
+        noiseBurst(0.022, 3400 + (i % 3) * 420, 2.3, 0.13, hit + bOff, true);
+        tone(1480 + (i % 2) * 320, 820, 0.055, 'sawtooth', 0.055, hit + bOff, 2600, true);
       }
+      // Scattered severed-piece floor thuds
       for (const [idx, thudOff] of [0.95, 1.18, 1.42, 1.68].entries()) {
         const pitch = 1.0 - idx * 0.07;
         tone(88 * pitch, 28 * pitch, 0.12, 'sine', 0.14, hit + thudOff, 0, true);
         noiseBurst(0.018, 1300 * pitch, 2.0, 0.08, hit + thudOff + 0.005, true);
       }
-      filteredNoiseSweep(1.4, 540, 1400, 2.2, 0.10, hit + 3.0, true);
-      tone(84, 34, 0.32, 'triangle', 0.16, hit + 3.5, 220, true);
-      noiseBurst(0.028, 1300, 1.8, 0.14, hit + 3.5, true);
+      // Aftermath twin-motor spin-down, descending blade whistle & final overhead iris lock
+      tone(132, 34, 1.8, 'sawtooth', 0.14, hit + 2.50, 520, true);
+      tone(170, 44, 1.8, 'sawtooth', 0.09, hit + 2.50, 740, true);
+      tone(1600, 260, 1.7, 'triangle', 0.065, hit + 2.50, 2200, true);
+      filteredNoiseSweep(1.5, 920, 280, 2.0, 0.11, hit + 2.65, true);
+      tone(84, 34, 0.32, 'triangle', 0.18, hit + 4.25, 220, true);
+      noiseBurst(0.028, 1300, 1.8, 0.15, hit + 4.25, true);
       return;
     } else if (trapType === 'flood-chamber') {
-      filteredNoiseSweep(2.6, 620, 140, 2.2, 0.22, hit, true);
-      tone(62, 34, 2.4, 'sine', 0.18, hit, 120, true);
-      for (const bubOff of [0.45, 0.88, 1.32, 1.78, 2.22]) {
-        tone(340 + bubOff * 60, 620, 0.08, 'sine', 0.05, hit + bubOff, 0, true);
+      const cutAt = TRAP_CUTSCENE_TIMING.FLOOD_CUT_AT;
+      const drainStart = TRAP_CUTSCENE_TIMING.FLOOD_DRAIN_START;
+      const drainEnd = TRAP_CUTSCENE_TIMING.FLOOD_DRAIN_END;
+      // Eerie muffled underwater dead-fish float ambience with fading exhale bloops
+      filteredNoiseSweep(Math.max(0.4, drainStart - cutAt), 340, 180, 2.2, 0.15, cutAt, true);
+      tone(52, 34, Math.max(0.4, drainStart - cutAt), 'sine', 0.14, cutAt, 120, true);
+      for (const bOff of [0.35, 0.92, 1.48]) {
+        tone(340 + bOff * 40, 680, 0.09, 'sine', 0.06, cutAt + bOff, 0, true);
       }
-      filteredNoiseSweep(1.6, 220, 540, 2.6, 0.10, hit + 2.8, true);
+      // Deep whirlpool drain suction, soft wet corpse settle near end of drain, and quiet dripping aftermath
+      filteredNoiseSweep(Math.max(0.5, drainEnd - drainStart), 480, 180, 1.8, 0.22, drainStart, true);
+      tone(72, 26, 0.34, 'sine', 0.20, drainEnd - 0.35, 0, true);
+      noiseBurst(0.04, 1100, 1.5, 0.14, drainEnd - 0.35, true);
+      for (const dOff of [0.25, 0.85, 1.55]) {
+        tone(1120 - dOff * 120, 640, 0.06, 'sine', 0.04, drainEnd + dOff, 0, true);
+      }
       return;
     } else if (trapType === 'sentinel-sphere') {
-      tone(98, 36, 0.18, 'triangle', 0.22, hit + 0.34, 240, true);
-      noiseBurst(0.024, 2400, 2.0, 0.18, hit + 0.34, true);
-      tone(280, 420, 1.85, 'sawtooth', 0.14, hit + 0.36, 1200, true);
-      tone(860, 1240, 1.85, 'triangle', 0.08, hit + 0.36, 2200, true);
-      filteredNoiseSweep(1.9, 2200, 950, 2.2, 0.16, hit + 0.45, true);
-      filteredNoiseSweep(1.4, 920, 540, 2.6, 0.07, hit + 2.6, true);
+      const latchAt = TRAP_CUTSCENE_TIMING.SPHERE_LATCH_AT;
+      const detachAt = TRAP_CUTSCENE_TIMING.SPHERE_DETACH_AT;
+      const drillDur = Math.max(0.6, detachAt - latchAt);
+      // Skull-latch impact + high-RPM cranial drill roar + arterial exhaust spray hiss + detach hover
+      tone(98, 32, 0.20, 'triangle', 0.26, latchAt, 240, true);
+      noiseBurst(0.028, 2400, 1.9, 0.22, latchAt, true);
+      tone(280, 440, drillDur, 'sawtooth', 0.16, latchAt + 0.02, 1200, true);
+      tone(860, 1320, drillDur, 'triangle', 0.10, latchAt + 0.02, 2200, true);
+      filteredNoiseSweep(Math.max(0.5, drillDur - 0.20), 2400, 920, 2.0, 0.18, latchAt + 0.20, true);
+      filteredNoiseSweep(1.4, 920, 540, 2.6, 0.08, detachAt, true);
       return;
     } else if (trapType === 'gamma-pulse') {
-      filteredNoiseSweep(2.5, 4800, 2200, 1.4, 0.18, hit, true);
-      tone(180, 184, 2.6, 'sine', 0.14, hit, 0, true);
-      tone(360, 368, 2.6, 'triangle', 0.08, hit, 900, true);
-      tone(74, 42, 0.28, 'triangle', 0.14, hit + 3.0, 200, true);
-      noiseBurst(0.024, 1500, 1.8, 0.12, hit + 3.0, true);
+      const flashAt = TRAP_CUTSCENE_TIMING.GAMMA_FLASH_AT;
+      const coolStart = TRAP_CUTSCENE_TIMING.GAMMA_COOL_START;
+      const burnDur = Math.max(0.8, coolStart - flashAt);
+      // Blinding Cherenkov flash boom + searing ionization hiss + sustained reactor hum
+      tone(64, 20, 0.48, 'sine', 0.38, flashAt, 0, true);
+      filteredNoiseSweep(burnDur, 5200, 2200, 1.3, 0.24, flashAt, true);
+      tone(180, 184, burnDur, 'sine', 0.16, flashAt, 0, true);
+      tone(360, 368, burnDur, 'triangle', 0.10, flashAt, 900, true);
+      // Dry skeleton bone clatter on corner floor
+      for (const [idx, bAt] of [3.40, 3.58, 3.76, 3.95].entries()) {
+        tone(680 - idx * 75, 290, 0.065, 'triangle', 0.11, bAt, 1800, true);
+        noiseBurst(0.015, 2400, 2.4, 0.10, bAt, true);
+      }
+      // Lead shutters seal closed
+      tone(74, 42, 0.30, 'triangle', 0.18, coolStart, 200, true);
+      noiseBurst(0.028, 1500, 1.8, 0.14, coolStart, true);
       return;
     } else if (trapType === 'abyss-drop') {
-      tone(54, 18, 0.95, 'sine', 0.34, hit, 0, true);
-      filteredNoiseSweep(2.8, 320, 1450, 1.4, 0.24, hit + 0.08, true);
-      filteredNoiseSweep(1.4, 1450, 240, 1.8, 0.14, hit + 2.5, true);
-      tone(88, 32, 0.28, 'triangle', 0.18, hit + 3.4, 220, true);
-      noiseBurst(0.028, 1300, 1.6, 0.16, hit + 3.4, true);
+      const plummetAt = TRAP_CUTSCENE_TIMING.ABYSS_PLUMMET_AT;
+      const resealStart = TRAP_CUTSCENE_TIMING.ABYSS_RESEAL_START;
+      // Wile E. Coyote descending plummet whistle + rushing bottomless-shaft wind
+      tone(1420, 145, 1.55, 'sine', 0.14, plummetAt, 0, true);
+      filteredNoiseSweep(2.2, 420, 1500, 1.4, 0.22, plummetAt, true);
+      filteredNoiseSweep(1.2, 1500, 220, 1.8, 0.10, plummetAt + 1.55, true);
+      // 9 staggered reverse-lock mechanical clunks as center hatch and slabs fly back into place
+      for (let revIdx = 0; revIdx < 9; revIdx++) {
+        const at = resealStart + revIdx * 0.22 + 0.80;
+        const baseFreq = 92 + revIdx * 10;
+        tone(baseFreq, baseFreq * 0.52, 0.14, 'triangle', 0.15, at, 260, true);
+        noiseBurst(0.020, 1150 + revIdx * 80, 1.8, 0.11, at, true);
+      }
+      // Heavy final 4-bolt lock thud sealing the room
+      tone(88, 32, 0.30, 'triangle', 0.22, resealStart + 2.62, 220, true);
+      noiseBurst(0.032, 1300, 1.5, 0.18, resealStart + 2.62, true);
       return;
     } else if (trapType === 'sentry-turrets') {
-      for (let shot = 0; shot < 10; shot++) {
-        const at = hit + shot * 0.21;
-        tone(96, 28, 0.14, 'sine', 0.28, at, 0, true);
-        noiseBurst(0.032, 2400, 1.2, 0.26, at, true);
-        filteredNoiseSweep(0.16, 1900, 420, 1.8, 0.14, at + 0.01, true);
-        tone(3800 + (shot % 3) * 420, 3200, 0.04, 'sine', 0.04, at + 0.85, 0, true);
+      // 26 thunderous alternating .50-cal autocannon shots + wet meat-impact thwacks + brass casing clinks + barrel hiss
+      const barrageDur = Math.max(1.2, TRAP_CUTSCENE_TIMING.TURRET_STOP_AT - TRAP_CUTSCENE_TIMING.TURRET_FIRE_START);
+      const shotCount = 26;
+      for (let shot = 0; shot < shotCount; shot++) {
+        const at = hit + (shot / shotCount) * barrageDur * 0.96;
+        const alt = (shot % 2 === 0) ? 1.0 : 0.92;
+        tone(105 * alt, 24, 0.15, 'sine', 0.34, at, 0, true);
+        noiseBurst(0.036, 2350 * alt, 1.15, 0.30, at, true);
+        filteredNoiseSweep(0.16, 1950, 380, 1.6, 0.18, at + 0.01, true);
+        // Wet meat-impact thwack
+        tone(210 * alt, 68, 0.065, 'triangle', 0.13, at + 0.018, 420, true);
+        noiseBurst(0.018, 720, 1.6, 0.11, at + 0.02, true);
+      }
+      for (let clink = 0; clink < 16; clink++) {
+        const at = hit + 0.45 + (clink / 16) * (barrageDur + 0.35);
+        const f = 3600 + ((clink * 317) % 1200);
+        tone(f, f * 0.84, 0.048, 'sine', 0.055, at, 0, true);
+      }
+      filteredNoiseSweep(1.35, 2200, 620, 1.8, 0.075, hit + barrageDur, true);
+      return;
+    } else if (trapType === 'vacuum-breach') {
+      const extrudeAt = TRAP_CUTSCENE_TIMING.VAC_EXTRUDE_AT;
+      const bonesAt = TRAP_CUTSCENE_TIMING.VAC_BONES_AT;
+      const sealAt = TRAP_CUTSCENE_TIMING.VAC_SEAL_AT;
+      filteredNoiseSweep(Math.max(0.8, sealAt - hit), 1850, 2800, 1.3, 0.30, hit, true);
+      // Stage 1: wet flaying flesh ribbons ripping off into the grate
+      for (let g = 0; g < 8; g++) {
+        const at = extrudeAt + (g / 8) * Math.max(0.3, bonesAt - extrudeAt) * 0.92;
+        tone(260 - g * 12, 74, 0.14, 'sawtooth', 0.16, at, 420, true);
+        noiseBurst(0.04, 880, 1.4, 0.18, at, true);
+      }
+      // Stage 2: 12 staggered hollow bone cracks + sharp suction THWUP pops
+      for (let b = 0; b < 12; b++) {
+        const at = bonesAt + (b / 12) * Math.max(0.4, sealAt - bonesAt) * 0.92;
+        noiseBurst(0.022, 2600 + (b % 3) * 320, 2.8, 0.22, at, true);
+        tone(940 + (b % 4) * 140, 280, 0.09, 'triangle', 0.16, at, 0, true);
+        tone(220, 720, 0.065, 'sine', 0.12, at + 0.04, 0, true);
+      }
+      // Heavy iris shutter slam shut
+      tone(98, 26, 0.34, 'sine', 0.38, sealAt, 0, true);
+      noiseBurst(0.042, 1450, 1.4, 0.30, sealAt, true);
+      return;
+    } else if (trapType === 'iron-maiden') {
+      const slamAt = TRAP_CUTSCENE_TIMING.MAIDEN_SLAM_AT;
+      const openAt = TRAP_CUTSCENE_TIMING.MAIDEN_OPEN_AT;
+      // Hollow cast-iron CLANG + muffled shudder + blood drips + creak open + body flop
+      tone(142, 38, 0.55, 'triangle', 0.36, slamAt, 640, true);
+      tone(420, 185, 0.48, 'square', 0.14, slamAt, 900, true);
+      noiseBurst(0.055, 1180, 1.2, 0.32, slamAt, true);
+      for (let d = 0; d < 8; d++) {
+        tone(760 - d * 35, 290, 0.055, 'sine', 0.075, slamAt + 0.4 + d * 0.24, 0, true);
+      }
+      filteredNoiseSweep(1.0, 520, 240, 2.8, 0.15, openAt, true);
+      tone(78, 32, 0.22, 'sine', 0.28, openAt + 0.72, 0, true);
+      noiseBurst(0.032, 760, 1.6, 0.18, openAt + 0.72, true);
+      return;
+    } else if (trapType === 'locust-swarm') {
+      const stripEnd = TRAP_CUTSCENE_TIMING.SWARM_STRIP_END;
+      const retreatEnd = TRAP_CUTSCENE_TIMING.SWARM_RETREAT_END;
+      filteredNoiseSweep(Math.max(1.0, stripEnd - hit), 3600, 2400, 1.8, 0.24, hit, true);
+      for (let c = 0; c < 22; c++) {
+        const at = hit + (c / 22) * (stripEnd - hit);
+        const f = 1900 + ((c * 431) % 2100);
+        tone(f, f * 0.85, 0.028, 'square', 0.075, at, 0, true);
+      }
+      // Vent retreat + dry skeleton clatter on floor
+      filteredNoiseSweep(Math.max(0.5, retreatEnd - stripEnd), 2600, 820, 2.0, 0.16, stripEnd, true);
+      for (const boneOff of [0.22, 0.36, 0.52]) {
+        noiseBurst(0.018, 2200, 3.2, 0.12, stripEnd + boneOff, true);
+        tone(980 - boneOff * 420, 420, 0.045, 'triangle', 0.08, stripEnd + boneOff, 0, true);
       }
       return;
+    } else if (trapType === 'mangle-rollers') {
+      const spinAt = TRAP_CUTSCENE_TIMING.MANGLE_SPIN_AT;
+      const grindStart = TRAP_CUTSCENE_TIMING.MANGLE_GRIND_START;
+      const grindEnd = TRAP_CUTSCENE_TIMING.MANGLE_GRIND_END;
+      const dur = grindEnd - grindStart;
+      // Terrifying industrial turbine spin-up & steel teeth shriek
+      tone(42, 145, Math.max(0.3, grindStart - spinAt), 'sawtooth', 0.26, spinAt, 380, true);
+      filteredNoiseSweep(Math.max(0.3, grindStart - spinAt), 360, 2200, 2.0, 0.24, spinAt, true);
+      filteredNoiseSweep(dur, 920, 1650, 1.4, 0.30, grindStart, true);
+      // 18 visceral wet bone-crunch & tearing bursts with motor-load bog-down dips at knees (0.38) & ribcage (0.68)
+      for (let g = 0; g < 18; g++) {
+        const frac = g / 18;
+        const at = grindStart + frac * dur * 0.96;
+        const isStall = Math.abs(frac - 0.38) < 0.09 || Math.abs(frac - 0.68) < 0.09;
+        const pitch = isStall ? 78 : 115 + (g % 3) * 18;
+        tone(pitch, 32, isStall ? 0.22 : 0.14, 'sawtooth', isStall ? 0.28 : 0.20, at, 380, true);
+        noiseBurst(isStall ? 0.055 : 0.036, isStall ? 760 : 1080 + (g % 4) * 180, 1.4, isStall ? 0.28 : 0.20, at, true);
+        if (g % 2 === 0) {
+          noiseBurst(0.022, 2400, 2.8, 0.16, at + 0.04, true); // wet bone snap
+        }
+      }
+      // Slowing industrial motor whine aftermath
+      filteredNoiseSweep(1.5, 1180, 240, 1.8, 0.14, grindEnd, true);
+      tone(128, 34, 1.2, 'sawtooth', 0.12, grindEnd, 240, true);
+      return;
+    } else if (trapType === 'kinetic-railgun') {
+      const fireAt = TRAP_CUTSCENE_TIMING.RAIL_FIRE_AT;
+      const collapseAt = TRAP_CUTSCENE_TIMING.RAIL_COLLAPSE_AT;
+      // Hypersonic railgun CRACK + sonic boom + sizzling molten crater
+      tone(160, 18, 0.65, 'sine', 0.44, fireAt, 0, true);
+      noiseBurst(0.085, 2800, 0.9, 0.40, fireAt, true);
+      filteredNoiseSweep(0.85, 3200, 280, 1.2, 0.28, fireAt + 0.01, true);
+      filteredNoiseSweep(2.0, 2600, 920, 2.2, 0.09, fireAt + 0.25, true);
+      tone(74, 30, 0.22, 'triangle', 0.20, collapseAt, 200, true);
+      return;
+    } else if (trapType === 'centrifuge-room') {
+      const peakEnd = TRAP_CUTSCENE_TIMING.CENT_PEAK_END;
+      const brakeEnd = TRAP_CUTSCENE_TIMING.CENT_BRAKE_END;
+      filteredNoiseSweep(Math.max(1.0, peakEnd - hit), 1200, 2400, 1.5, 0.24, hit, true);
+      // Heavy screeching emergency brake + peeling body flop
+      filteredNoiseSweep(Math.max(0.4, brakeEnd - peakEnd), 2800, 420, 3.2, 0.22, peakEnd, true);
+      tone(92, 32, 0.26, 'sine', 0.28, brakeEnd, 0, true);
+      noiseBurst(0.032, 740, 1.5, 0.18, brakeEnd, true);
+      return;
     } else if (trapType === 'hemorrhage-dart') {
-      tone(58, 125, 1.02, 'sawtooth', 0.16, hit, 340, true);
-      filteredNoiseSweep(1.0, 420, 1150, 2.2, 0.11, hit, true);
-      const burstAt = hit + 1.05;
-      tone(68, 19, 0.72, 'sine', 0.38, burstAt, 0, true);
-      noiseBurst(0.065, 1750, 1.1, 0.30, burstAt, true);
-      filteredNoiseSweep(0.85, 1600, 380, 1.4, 0.22, burstAt + 0.02, true);
-      for (const splatOff of [0.35, 0.58, 0.84, 1.12]) {
-        tone(680 - splatOff * 180, 240, 0.07, 'sine', 0.06, burstAt + splatOff, 0, true);
+      const volleyAt = TRAP_CUTSCENE_TIMING.DART_VOLLEY_AT;
+      const cutAt = TRAP_CUTSCENE_TIMING.DART_CUT_AT;
+      const burstAt = TRAP_CUTSCENE_TIMING.DART_BURST_AT;
+      // Loud escalating hazard warning beeps before the 12-dart barrage
+      const alarmTimes = [1.85, 2.15, 2.40, 2.60, 2.75];
+      for (let i = 0; i < alarmTimes.length; i++) {
+        const freq = 1750 + i * 200;
+        tone(freq, freq, 0.11, 'square', 0.24, alarmTimes[i], 0, true);
+        tone(freq * 0.5, freq * 0.5, 0.11, 'triangle', 0.16, alarmTimes[i], 0, true);
+      }
+      // 12 staggered pneumatic dart launches + wet meat thunks from every wall
+      for (let i = 0; i < 12; i++) {
+        const at = volleyAt + (i / 12) * 0.42;
+        noiseBurst(0.014, 3400 + (i % 3) * 350, 2.5, 0.16, at, true);
+        tone(140 - (i % 4) * 12, 52, 0.075, 'triangle', 0.16, at + 0.20, 260, true);
+      }
+      // Taut rising hyperbaric inflation groan synced to third-person swell
+      tone(56, 138, Math.max(0.4, burstAt - cutAt), 'sawtooth', 0.18, cutAt, 360, true);
+      filteredNoiseSweep(Math.max(0.4, burstAt - cutAt), 420, 1280, 2.2, 0.13, cutAt, true);
+      // Massive wet explosion + wall splatter rain
+      tone(72, 18, 0.76, 'sine', 0.42, burstAt, 0, true);
+      noiseBurst(0.072, 1750, 1.05, 0.34, burstAt, true);
+      filteredNoiseSweep(0.95, 1680, 360, 1.35, 0.26, burstAt + 0.02, true);
+      for (const splatOff of [0.32, 0.56, 0.82, 1.10, 1.40]) {
+        tone(680 - splatOff * 160, 220, 0.07, 'sine', 0.065, burstAt + splatOff, 0, true);
       }
       return;
     } else if (trapType === 'flamethrower') {
@@ -1456,6 +1740,22 @@ export function createTerminalAudio() {
       } else if (trapType === 'sentry-turrets') {
         tone(420, 560, 0.14, 'sine', 0.012, 0, 0, true);
         tone(1760, 1760, 0.05, 'sine', 0.014, 0.12, 0, true);
+      } else if (trapType === 'vacuum-breach') {
+        filteredNoiseSweep(0.28, 620, 1450, 1.6, 0.018, 0, true);
+      } else if (trapType === 'iron-maiden') {
+        tone(82, 54, 0.22, 'triangle', 0.016, 0, 240, true);
+        noiseBurst(0.012, 1180, 2.0, 0.012, 0.08, true);
+      } else if (trapType === 'locust-swarm') {
+        for (const tAt of [0, 0.06, 0.13]) {
+          noiseBurst(0.01, 3800, 3.0, 0.014, tAt, true);
+        }
+      } else if (trapType === 'mangle-rollers') {
+        tone(56, 48, 0.24, 'sawtooth', 0.018, 0, 180, true);
+        noiseBurst(0.014, 1280, 2.2, 0.012, 0.08, true);
+      } else if (trapType === 'kinetic-railgun') {
+        tone(520, 980, 0.24, 'sine', 0.014, 0, 0, true);
+      } else if (trapType === 'centrifuge-room') {
+        filteredNoiseSweep(0.28, 260, 740, 1.8, 0.016, 0, true);
       } else if (trapType === 'hemorrhage-dart') {
         filteredNoiseSweep(0.18, 2800, 1800, 3.4, 0.014, 0, true);
         noiseBurst(0.01, 2900, 3.0, 0.012, 0.10, true);

@@ -4,7 +4,7 @@ import {
   ROOM_SIZE_FEET, exitBridgeCoordinate, formatFactorization,
   neighbor, roomCenterFeet, roomCodes, roomHazard
 } from './lattice.mjs';
-import { FERRO_STAGE_Z, LOOM_STAGE_Z, TRAP_CUTSCENE_TIMING, VORTEX_IMPALE_TIMES, computeFerroHoverY } from './traps.mjs';
+import { FERRO_STAGE_Z, LOOM_STAGE_Z, TRAP_CUTSCENE_TIMING, VORTEX_IMPALE_TIMES, computeFerroHoverY, computeSentinelSpherePos } from './traps.mjs';
 import {
   ABORT_MS, BREATH_EXHAUST_NOISE, BREATH_HOLD_MAX_SEC, BREATH_HOLD_NOISE_SCALE,
   CLIMB_SPEED_FEET_PER_SECOND, DOOR_CLOSE_MS, DOOR_OPEN_ANGLE, DUCT_ENTRY_ALONG, ENTER_MS, FLOOR_EYE_Y,
@@ -817,15 +817,22 @@ export function createFirstPersonController(T, {
       || hazard.trapType === 'acid-spray'
       || hazard.trapType === 'laser-grid'
       || hazard.trapType === 'sonic-shatter'
-      || hazard.trapType === 'wall-press';
+      || hazard.trapType === 'wall-press'
+      || hazard.trapType === 'flood-chamber'
+      || hazard.trapType === 'sentinel-sphere'
+      || hazard.trapType === 'abyss-drop';
     const staged = hazard.trapType === 'needle-loom'
       ? { x: 0, z: LOOM_STAGE_Z }
       : hazard.trapType === 'ferrofluid-orb'
         ? { x: 0, z: FERRO_STAGE_Z }
-        : isCenteredGrapple
-          ? { x: 0, z: 0 }
-          : stagedRaw;
-    const stageYaw = (isCenteredGrapple || hazard.trapType === 'ferrofluid-orb') ? 0 : eye.rotation.y;
+        : hazard.trapType === 'gamma-pulse'
+          ? { x: 4.6, z: 4.6 }
+          : isCenteredGrapple
+            ? { x: 0, z: 0 }
+            : stagedRaw;
+    const stageYaw = hazard.trapType === 'gamma-pulse'
+      ? Math.atan2(-4.6, -4.6)
+      : (isCenteredGrapple || hazard.trapType === 'ferrofluid-orb') ? 0 : eye.rotation.y;
     if (!isIronmanMode() && hazard.trapped) {
       aftermathStore.record(room, {
         trapType: hazard.trapType,
@@ -1717,7 +1724,7 @@ export function createFirstPersonController(T, {
         timeSec: shiftRealElapsed,
         brownoutRemaining: 0,
         preShiftIntensity: 0,
-        emergency: Boolean(deathCam),
+        emergency: false,
         reducedMotion: true
       });
       pipeline.setExposureScale?.(1);
@@ -2357,6 +2364,1225 @@ export function createFirstPersonController(T, {
           }
 
           if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.VORTEX_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'flood-chamber') {
+          const cutAt = TRAP_CUTSCENE_TIMING.FLOOD_CUT_AT;
+          const drainStart = TRAP_CUTSCENE_TIMING.FLOOD_DRAIN_START;
+          const drainEnd = TRAP_CUTSCENE_TIMING.FLOOD_DRAIN_END;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): look up at top corner sluices pouring water for ~2.6s while floor pools, then get engulfed
+            const fillNorm = T.MathUtils.clamp((elapsed - 0.75) / 5.35, 0, 1);
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.85, 0, 1);
+            const liftStart = 3.05;
+            const liftT = elapsed >= liftStart ? T.MathUtils.smoothstep((elapsed - liftStart) / 3.05, 0, 1) : 0;
+            const buoyY = T.MathUtils.lerp(deathCam.originY, Math.min(INTERIOR_HALF - 0.85, deathCam.originY + 2.65), liftT);
+            const bob = Math.sin(elapsed * 2.5) * 0.14 * liftT;
+            let gaspShake = 0;
+            for (const gAt of [4.55, 5.20, 5.85, 6.45, 7.05]) {
+              if (elapsed >= gAt && elapsed < gAt + 0.34) {
+                gaspShake += Math.sin(((elapsed - gAt) / 0.34) * Math.PI) * 0.085;
+              }
+            }
+            const submerged = elapsed >= 4.35 ? T.MathUtils.smoothstep((elapsed - 4.35) / 0.90, 0, 1) : 0;
+            const blackout = elapsed >= 6.20 ? T.MathUtils.smoothstep((elapsed - 6.20) / (cutAt - 6.20), 0, 1) : 0;
+
+            let targetPitch = 0.78;
+            let panicYaw = Math.sin(elapsed * 1.4) * 0.24 * fillNorm;
+            if (elapsed < 0.12) {
+              targetPitch = deathCam.originPitch;
+              panicYaw = 0;
+            } else if (elapsed < 1.45) {
+              // Snap up toward the nearest pouring top-corner sluice chute (like flamethrower / acid)
+              const pT = T.MathUtils.smoothstep((elapsed - 0.12) / 0.78, 0, 1);
+              targetPitch = T.MathUtils.lerp(deathCam.originPitch, 0.54, pT);
+              panicYaw = 0.62 * pT;
+            } else if (elapsed < 2.30) {
+              // Pan across to watch the adjacent top corner pouring water in
+              const sT = T.MathUtils.smoothstep((elapsed - 1.45) / 0.85, 0, 1);
+              targetPitch = T.MathUtils.lerp(0.54, 0.48, sT);
+              panicYaw = T.MathUtils.lerp(0.62, -0.55, sT);
+            } else if (elapsed < 3.05) {
+              // Glance down at the sealed floor hatch as water pools around boots
+              const dT = Math.sin(((elapsed - 2.30) / 0.75) * Math.PI);
+              targetPitch = T.MathUtils.lerp(0.42, -0.56, dT);
+              panicYaw = T.MathUtils.lerp(-0.55, 0.0, T.MathUtils.smoothstep((elapsed - 2.30) / 0.75, 0, 1));
+            } else {
+              const upT = T.MathUtils.smoothstep((elapsed - 3.05) / 2.20, 0, 1);
+              targetPitch = T.MathUtils.lerp(0.28, 0.78, upT);
+            }
+
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, 0, stepT) + Math.sin(elapsed * 33) * gaspShake, -bound, bound),
+              T.MathUtils.clamp(buoyY + bob + Math.cos(elapsed * 29) * gaspShake * 0.6, -INTERIOR_HALF + 0.5, INTERIOR_HALF - 0.55),
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, 0, stepT), -bound, bound)
+            );
+            eye.rotation.set(
+              targetPitch + Math.sin(elapsed * 19) * gaspShake * 0.7,
+              deathCam.originYaw + panicYaw,
+              Math.sin(elapsed * 1.9) * 0.08 * fillNorm + gaspShake * 0.3
+            );
+
+            trapFx.threshold = 0.76;
+            trapFx.bloom = 0.18 + 0.22 * submerged;
+            trapFx.streak = 0.04 + 0.14 * submerged;
+            trapFx.chromatic = 0.0012 + 0.0044 * submerged + gaspShake * 0.02;
+            trapFx.vignette = T.MathUtils.lerp(0.44, 0.68, submerged) + 0.24 * blackout;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.82);
+              chamber.showFallen(0, 0, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            const liveWaterDepth = chamber.getFloodDepth?.() ?? null;
+            if (elapsed < drainStart) {
+              // Beat 2 (Third person): eerie underwater orbit as drowned explorer floats high like a dead fish
+              const floatT = T.MathUtils.smoothstep(thirdElapsed / Math.max(0.1, drainStart - cutAt), 0, 1);
+              chamber.updateFallenPose('impact', thirdElapsed, 'flood-chamber', dtSec, liveWaterDepth);
+              scratchTarget.set(0, -INTERIOR_HALF + 7.2, 0);
+              chamber.getFallenFocus?.(scratchTarget);
+              scratchTarget.x *= 0.45;
+              scratchTarget.z *= 0.45;
+
+              const radius = 5.6;
+              const angle = Math.PI * 0.25 + thirdElapsed * 0.32;
+              const camY = -INTERIOR_HALF + T.MathUtils.lerp(7.2, 7.6, floatT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                camY,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = Math.sin(elapsed * 1.1) * 0.04;
+
+              trapFx.threshold = 0.78;
+              trapFx.bloom = 0.30;
+              trapFx.streak = 0.12;
+              trapFx.chromatic = 0.0034;
+              trapFx.vignette = 0.56;
+            } else {
+              // Beat 3: Chamber drains over 3.0s, floating the limp corpse gently down onto the glistening hatch
+              const drainT = T.MathUtils.smoothstep((elapsed - drainStart) / Math.max(0.2, drainEnd - drainStart), 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'flood-chamber', dtSec, liveWaterDepth);
+              scratchTarget.set(0, -INTERIOR_HALF + T.MathUtils.lerp(7.2, 0.48, drainT), 0);
+              chamber.getFallenFocus?.(scratchTarget);
+
+              const radius = T.MathUtils.lerp(5.6, 5.2, drainT);
+              const angle = Math.PI * 0.25 + thirdElapsed * 0.32;
+              const camY = -INTERIOR_HALF + T.MathUtils.lerp(7.6, 3.0, drainT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                camY,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+
+              trapFx.threshold = 0.80;
+              trapFx.bloom = T.MathUtils.lerp(0.30, 0.22, drainT);
+              trapFx.streak = T.MathUtils.lerp(0.12, 0.07, drainT);
+              trapFx.chromatic = T.MathUtils.lerp(0.0034, 0.0016, drainT);
+              trapFx.vignette = T.MathUtils.lerp(0.56, 0.46, drainT);
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.FLOOD_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'sentinel-sphere') {
+          const latchAt = TRAP_CUTSCENE_TIMING.SPHERE_LATCH_AT;
+          const cutAt = TRAP_CUTSCENE_TIMING.SPHERE_CUT_AT;
+          const detachAt = TRAP_CUTSCENE_TIMING.SPHERE_DETACH_AT;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): track swooping sphere, watch hover lock-on & lunge, endure 1.1s of forehead drilling
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.55, 0, 1);
+            const camX = T.MathUtils.lerp(deathCam.originX, 0, stepT);
+            const camY = T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.15, stepT);
+            const camZ = T.MathUtils.lerp(deathCam.originZ, 0, stepT);
+
+            if (elapsed < latchAt) {
+              computeSentinelSpherePos(elapsed, scratchTarget);
+              const lungeT = elapsed >= TRAP_CUTSCENE_TIMING.SPHERE_LUNGE_AT
+                ? T.MathUtils.smoothstep((elapsed - TRAP_CUTSCENE_TIMING.SPHERE_LUNGE_AT) / Math.max(0.05, latchAt - TRAP_CUTSCENE_TIMING.SPHERE_LUNGE_AT), 0, 1)
+                : 0;
+              const shake = 0.014 + lungeT * 0.035;
+              eye.position.set(
+                T.MathUtils.clamp(camX + Math.sin(elapsed * 47) * shake * 0.5, -bound, bound),
+                camY + Math.cos(elapsed * 41) * shake * 0.4,
+                T.MathUtils.clamp(camZ, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = Math.sin(elapsed * 22) * (0.02 + lungeT * 0.05);
+
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.20 + 0.22 * lungeT;
+              trapFx.streak = 0.08 + 0.16 * lungeT;
+              trapFx.chromatic = 0.0014 + 0.0032 * lungeT;
+              trapFx.vignette = 0.44 + 0.14 * lungeT;
+            } else {
+              const drillT = T.MathUtils.clamp((elapsed - latchAt) / Math.max(0.05, cutAt - latchAt), 0, 1);
+              const vib = 0.055 + 0.035 * drillT;
+              scratchTarget.set(0, -INTERIOR_HALF + 5.15, 0.68);
+              eye.position.set(
+                Math.sin(elapsed * 78) * vib * 0.55,
+                -INTERIOR_HALF + 5.15 + Math.cos(elapsed * 71) * vib * 0.45,
+                -0.14 * drillT
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = Math.sin(elapsed * 64) * (0.06 + 0.07 * drillT);
+
+              trapFx.threshold = 0.68;
+              trapFx.bloom = 0.34 + 0.28 * drillT;
+              trapFx.streak = 0.14 + 0.20 * drillT;
+              trapFx.chromatic = 0.0042 + 0.0046 * drillT;
+              trapFx.vignette = T.MathUtils.lerp(0.55, 0.88, drillT);
+            }
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.92);
+              chamber.showFallen(0, 0, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < detachAt) {
+              // Beat 2 (Third person): side-profile cut framing explorer's head, latched sphere, and horizontal +Z blood jet
+              const impT = T.MathUtils.smoothstep(thirdElapsed / Math.max(0.1, detachAt - cutAt), 0, 1);
+              chamber.updateFallenPose('impact', thirdElapsed, 'sentinel-sphere', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + 4.95, 0);
+              chamber.getFallenFocus?.(scratchTarget);
+              scratchTarget.y = T.MathUtils.lerp(-INTERIOR_HALF + 4.95, scratchTarget.y + 0.65, impT);
+              scratchTarget.z += 0.85 * (1 - impT * 0.5);
+
+              const radius = T.MathUtils.lerp(4.8, 4.5, impT);
+              const angle = T.MathUtils.lerp(1.48, 1.62, impT);
+              const shake = Math.exp(-thirdElapsed * 1.4) * 0.08;
+              const camY = -INTERIOR_HALF + T.MathUtils.lerp(5.05, 3.6, impT) + Math.sin(elapsed * 52) * shake;
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                camY,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = -0.08 * (1 - impT);
+
+              trapFx.threshold = 0.74;
+              trapFx.bloom = 0.28 + 0.20 * (1 - impT);
+              trapFx.streak = 0.10 + 0.12 * (1 - impT);
+              trapFx.chromatic = 0.0024 + 0.0024 * (1 - impT);
+              trapFx.vignette = 0.50;
+            } else {
+              // Beat 3: Crane orbit aftermath over fallen explorer & orbiting sphere
+              const aftElapsed = elapsed - detachAt;
+              const crane = T.MathUtils.smoothstep(aftElapsed / 1.5, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'sentinel-sphere', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + 0.55, 0);
+              chamber.getFallenFocus?.(scratchTarget);
+
+              const radius = T.MathUtils.lerp(4.3, 5.2, crane);
+              const angle = 0.68 + aftElapsed * 0.26;
+              const camY = -INTERIOR_HALF + T.MathUtils.lerp(2.2, 3.6, crane);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                camY,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.24;
+              trapFx.streak = 0.08;
+              trapFx.chromatic = 0.0018;
+              trapFx.vignette = 0.48;
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.SPHERE_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'gamma-pulse') {
+          const cutAt = TRAP_CUTSCENE_TIMING.GAMMA_CUT_AT;
+          const coolStart = TRAP_CUTSCENE_TIMING.GAMMA_COOL_START;
+          const cornerX = 4.6;
+          const cornerZ = 4.6;
+          const cornerYaw = Math.atan2(-cornerX, -cornerZ);
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): sprint into corner, whip around, watch shielded core drop & open into blinding flash
+            const runT = T.MathUtils.smoothstep(elapsed / 1.15, 0, 1);
+            const runBob = elapsed < 1.18 ? Math.abs(Math.sin(elapsed * 16)) * 0.16 * (1 - runT * 0.3) : 0;
+            const cx = T.MathUtils.lerp(deathCam.originX, cornerX, runT);
+            const cz = T.MathUtils.lerp(deathCam.originZ, cornerZ, runT);
+            const cy = deathCam.originY + runBob;
+            const openT = elapsed >= TRAP_CUTSCENE_TIMING.GAMMA_OPEN_AT
+              ? T.MathUtils.smoothstep((elapsed - TRAP_CUTSCENE_TIMING.GAMMA_OPEN_AT) / Math.max(0.05, cutAt - TRAP_CUTSCENE_TIMING.GAMMA_OPEN_AT), 0, 1)
+              : 0;
+            const flashT = elapsed >= TRAP_CUTSCENE_TIMING.GAMMA_FLASH_AT - 0.12
+              ? T.MathUtils.smoothstep((elapsed - (TRAP_CUTSCENE_TIMING.GAMMA_FLASH_AT - 0.12)) / 0.22, 0, 1)
+              : 0;
+
+            eye.position.set(
+              T.MathUtils.clamp(cx + (Math.sin(elapsed * 44) * 0.03 * openT), -bound, bound),
+              cy + Math.cos(elapsed * 37) * 0.02 * openT,
+              T.MathUtils.clamp(cz, -bound, bound)
+            );
+            if (elapsed < 0.90) {
+              const lookYaw = Math.atan2(cornerX - deathCam.originX, cornerZ - deathCam.originZ);
+              const dYaw = Math.atan2(Math.sin(lookYaw + Math.PI - deathCam.originYaw), Math.cos(lookYaw + Math.PI - deathCam.originYaw));
+              eye.rotation.set(T.MathUtils.lerp(deathCam.originPitch, -0.06, runT), deathCam.originYaw + dYaw * T.MathUtils.smoothstep(elapsed / 0.35, 0, 1), Math.sin(elapsed * 16) * 0.03);
+            } else {
+              const turnT = T.MathUtils.smoothstep((elapsed - 0.90) / 0.75, 0, 1);
+              scratchTarget.set(0, -INTERIOR_HALF + T.MathUtils.lerp(6.4, 4.2, turnT), 0);
+              eye.lookAt(scratchTarget);
+              if (turnT < 1) {
+                const targetYaw = eye.rotation.y;
+                const lookYaw = Math.atan2(cornerX - deathCam.originX, cornerZ - deathCam.originZ) + Math.PI;
+                const dy = Math.atan2(Math.sin(targetYaw - lookYaw), Math.cos(targetYaw - lookYaw));
+                eye.rotation.y = lookYaw + dy * turnT;
+              }
+              eye.rotation.z = Math.sin(elapsed * 31) * 0.03 * openT;
+            }
+
+            trapFx.threshold = T.MathUtils.lerp(0.80, 0.42, openT);
+            trapFx.bloom = 0.22 + 1.03 * Math.max(openT * 0.75, flashT);
+            trapFx.streak = 0.08 + 0.47 * Math.max(openT * 0.7, flashT);
+            trapFx.chromatic = 0.0014 + 0.0068 * openT;
+            trapFx.vignette = T.MathUtils.lerp(0.46, 0.22, flashT);
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.95);
+              chamber.showFallen(cornerX, cornerZ, cornerYaw);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < coolStart) {
+              // Beat 2 (Third person): watch corner explorer instantly melt down to a glowing Cherenkov skeleton
+              const impT = T.MathUtils.smoothstep(thirdElapsed / Math.max(0.1, coolStart - cutAt), 0, 1);
+              chamber.updateFallenPose('impact', thirdElapsed, 'gamma-pulse', dtSec);
+              scratchTarget.set(cornerX, -INTERIOR_HALF + 2.8, cornerZ);
+              chamber.getFallenFocus?.(scratchTarget);
+              scratchTarget.y = T.MathUtils.lerp(-INTERIOR_HALF + 3.2, scratchTarget.y, impT);
+
+              const camX = T.MathUtils.lerp(1.2, 0.8, impT);
+              const camZ = T.MathUtils.lerp(1.6, 1.2, impT);
+              const camY = -INTERIOR_HALF + T.MathUtils.lerp(2.8, 3.2, impT);
+              eye.position.set(camX, camY, camZ);
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = -0.05 * (1 - impT);
+
+              const flashDecay = Math.exp(-thirdElapsed * 2.1);
+              trapFx.threshold = T.MathUtils.lerp(0.76, 0.48, flashDecay);
+              trapFx.bloom = 0.28 + 0.65 * flashDecay;
+              trapFx.streak = 0.12 + 0.34 * flashDecay;
+              trapFx.chromatic = 0.0022 + 0.0044 * flashDecay;
+              trapFx.vignette = 0.48;
+            } else {
+              // Beat 3: Cooling glowing skeleton resting in the corner
+              const aftElapsed = elapsed - coolStart;
+              const crane = T.MathUtils.smoothstep(aftElapsed / 1.6, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'gamma-pulse', dtSec);
+              scratchTarget.set(cornerX, -INTERIOR_HALF + 0.55, cornerZ);
+              chamber.getFallenFocus?.(scratchTarget);
+
+              const orbAng = Math.PI * 1.25 + aftElapsed * 0.22;
+              const radius = T.MathUtils.lerp(4.4, 5.2, crane);
+              const camY = -INTERIOR_HALF + T.MathUtils.lerp(3.2, 3.85, crane);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(orbAng) * radius, -bound, bound),
+                camY,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(orbAng) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.24;
+              trapFx.streak = 0.08;
+              trapFx.chromatic = 0.0018;
+              trapFx.vignette = 0.48;
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.GAMMA_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'abyss-drop') {
+          const cutAt = TRAP_CUTSCENE_TIMING.ABYSS_CUT_AT;
+          const plummetAt = TRAP_CUTSCENE_TIMING.ABYSS_PLUMMET_AT;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): look straight down as bolts pop and all 8 slabs + center hatch dismantle beneath your boots
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.55, 0, 1);
+            const lookDownT = T.MathUtils.smoothstep(elapsed / 0.65, 0, 1);
+            const hatchWatchT = T.MathUtils.smoothstep((elapsed - 2.45) / 0.85, 0, 1);
+            const rattleAmp = 0.015 + 0.045 * T.MathUtils.smoothstep(elapsed / cutAt, 0, 1);
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, 0, stepT) + Math.sin(elapsed * 49) * rattleAmp, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.15, stepT) + Math.cos(elapsed * 43) * rattleAmp * 0.5,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, 0, stepT), -bound, bound)
+            );
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, T.MathUtils.lerp(-1.18, -1.36, hatchWatchT), lookDownT),
+              deathCam.originYaw + Math.sin(elapsed * 2.4) * 0.45 * lookDownT,
+              Math.sin(elapsed * 31) * 0.03 * lookDownT
+            );
+
+            trapFx.threshold = 0.80;
+            trapFx.bloom = 0.20;
+            trapFx.streak = 0.06;
+            trapFx.chromatic = 0.0014 + 0.0022 * (elapsed / cutAt);
+            trapFx.vignette = 0.46 + 0.14 * (elapsed / cutAt);
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.82);
+              chamber.showFallen(0, 0, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < plummetAt) {
+              // Beat 2 (Third person): Wile E. Coyote mid-air hover & cheerful goodbye wave at the camera
+              chamber.setFallenVerticalOffset?.(0);
+              chamber.updateFallenPose('impact', thirdElapsed, 'abyss-drop', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + 3.25, 0);
+              const radius = 5.4;
+              const angle = 0.22;
+              eye.position.set(
+                Math.sin(angle) * radius,
+                -INTERIOR_HALF + 3.6,
+                Math.cos(angle) * radius
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.22;
+              trapFx.streak = 0.07;
+              trapFx.chromatic = 0.0016;
+              trapFx.vignette = 0.46;
+            } else {
+              const resealStart = TRAP_CUTSCENE_TIMING.ABYSS_RESEAL_START;
+              const pullStart = resealStart - 0.35;
+              const orbitStart = resealStart + 2.85;
+              if (elapsed < pullStart) {
+                // Beat 3: Plummet Wile E. Coyote style straight down into the pitch-black shaft
+                const fallT = elapsed - plummetAt;
+                const dropOffset = Math.min(54, 0.5 * 38 * fallT * fallT);
+                chamber.setFallenVerticalOffset?.(-dropOffset);
+                chamber.updateFallenPose('fallen', thirdElapsed, 'abyss-drop', dtSec);
+                const edgeT = T.MathUtils.smoothstep(fallT / 0.85, 0, 1);
+                scratchTarget.set(0, -INTERIOR_HALF - Math.min(48, dropOffset), 0);
+                eye.position.set(
+                  T.MathUtils.lerp(Math.sin(0.22) * 5.4, 1.4, edgeT),
+                  -INTERIOR_HALF + T.MathUtils.lerp(3.6, 2.8, edgeT),
+                  T.MathUtils.lerp(Math.cos(0.22) * 5.4, 2.6, edgeT)
+                );
+                eye.lookAt(scratchTarget);
+                eye.rotation.z = 0;
+
+                trapFx.threshold = 0.80;
+                trapFx.bloom = 0.20;
+                trapFx.streak = 0.06;
+                trapFx.chromatic = 0.0020;
+                trapFx.vignette = T.MathUtils.lerp(0.46, 0.68, edgeT);
+              } else if (elapsed < orbitStart) {
+                // Beat 4: Pull camera out wide and high to watch the floor reassemble in reverse
+                chamber.setFallenVerticalOffset?.(-54);
+                const pullT = T.MathUtils.smoothstep((elapsed - pullStart) / 1.15, 0, 1);
+                const endX = Math.sin(0.55) * 5.75;
+                const endZ = Math.cos(0.55) * 5.75;
+                scratchTarget.set(
+                  0,
+                  T.MathUtils.lerp(-INTERIOR_HALF - 48, -INTERIOR_HALF + 0.4, pullT),
+                  0
+                );
+                eye.position.set(
+                  T.MathUtils.lerp(1.4, endX, pullT),
+                  -INTERIOR_HALF + T.MathUtils.lerp(2.8, 5.6, pullT),
+                  T.MathUtils.lerp(2.6, endZ, pullT)
+                );
+                eye.lookAt(scratchTarget);
+                eye.rotation.z = 0;
+
+                trapFx.threshold = 0.80;
+                trapFx.bloom = 0.20;
+                trapFx.streak = 0.06;
+                trapFx.chromatic = T.MathUtils.lerp(0.0020, 0.0014, pullT);
+                trapFx.vignette = T.MathUtils.lerp(0.68, 0.44, pullT);
+              } else {
+                // Beat 5: Leisurely smug orbit around the spotless empty room
+                chamber.setFallenVerticalOffset?.(-54);
+                const orbitT = elapsed - orbitStart;
+                const gazeT = T.MathUtils.smoothstep(orbitT / 1.4, 0, 1);
+                const angle = 0.55 + 0.28 * (orbitT - 0.55 * (1 - Math.exp(-orbitT / 0.55)));
+                const radius = 5.75;
+                eye.position.set(
+                  Math.sin(angle) * radius,
+                  -INTERIOR_HALF + 5.6 + Math.sin(orbitT * 0.55) * 0.28 * gazeT,
+                  Math.cos(angle) * radius
+                );
+                scratchTarget.set(
+                  0,
+                  T.MathUtils.lerp(-INTERIOR_HALF + 0.4, -INTERIOR_HALF + 3.2, gazeT),
+                  0
+                );
+                eye.lookAt(scratchTarget);
+                eye.rotation.z = 0;
+
+                trapFx.threshold = 0.80;
+                trapFx.bloom = 0.20;
+                trapFx.streak = 0.06;
+                trapFx.chromatic = 0.0014;
+                trapFx.vignette = 0.44;
+              }
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.ABYSS_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'sentry-turrets') {
+          const fireStart = TRAP_CUTSCENE_TIMING.TURRET_FIRE_START;
+          const cutAt = TRAP_CUTSCENE_TIMING.TURRET_CUT_AT;
+          const dropAt = TRAP_CUTSCENE_TIMING.TURRET_DROP_AT;
+          const stopAt = TRAP_CUTSCENE_TIMING.TURRET_STOP_AT;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): pods drop from ceiling & red target lasers lock onto chest before first burst hits
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.55, 0, 1);
+            const lookT = T.MathUtils.smoothstep(elapsed / 0.72, 0, 1);
+            const firingNow = elapsed >= fireStart;
+            const recoil = firingNow ? Math.sin(elapsed * 58) * 0.11 : 0;
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, 0, stepT) + recoil * 0.5, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.15, stepT) - Math.abs(recoil) * 0.4,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, 0, stepT) + Math.abs(recoil) * 0.8, -bound, bound)
+            );
+            scratchTarget.set(-INTERIOR_HALF + 1.15, INTERIOR_HALF - 0.85, -INTERIOR_HALF + 1.15);
+            const podYaw = Math.atan2(-(scratchTarget.x - eye.position.x), -(scratchTarget.z - eye.position.z));
+            const podPitch = Math.atan2(scratchTarget.y - eye.position.y, Math.hypot(scratchTarget.x - eye.position.x, scratchTarget.z - eye.position.z));
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, podPitch, lookT) + recoil * 0.45,
+              T.MathUtils.lerp(deathCam.originYaw, podYaw, lookT) - recoil * 0.25,
+              recoil * 0.35
+            );
+            trapFx.threshold = firingNow ? 0.58 : 0.80;
+            trapFx.bloom = firingNow ? 0.56 : 0.24;
+            trapFx.streak = firingNow ? 0.30 : 0.10;
+            trapFx.chromatic = firingNow ? 0.0065 : 0.0018;
+            trapFx.vignette = firingNow ? 0.62 : 0.48;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.92);
+              chamber.showFallen(deathCam.stageX, deathCam.stageZ, deathCam.originYaw);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < stopAt) {
+              // Beat 2 (Third person): low-angle RoboCop boardroom framing as twin .50-cal turrets shred the victim
+              const barrageT = (elapsed - cutAt) / Math.max(0.5, stopAt - cutAt);
+              const dropT = T.MathUtils.smoothstep((elapsed - dropAt) / 0.65, 0, 1);
+              const settle = 1 - T.MathUtils.smoothstep((elapsed - (stopAt - 0.45)) / 0.45, 0, 1);
+              const shake = (0.095 + 0.045 * Math.abs(Math.sin(elapsed * 58))) * settle;
+              chamber.updateFallenPose('impact', thirdElapsed, 'sentry-turrets', dtSec);
+              scratchTarget.set(
+                deathCam.stageX,
+                -INTERIOR_HALF + T.MathUtils.lerp(3.15, 0.72, dropT),
+                deathCam.stageZ
+              );
+              const angle = 0.42 + barrageT * 0.28;
+              const radius = T.MathUtils.lerp(5.55, 5.15, barrageT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius + Math.sin(elapsed * 58) * shake, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.15, 2.65, dropT) + Math.cos(elapsed * 51) * shake * 0.75,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius + Math.cos(elapsed * 43) * shake * 0.5, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = Math.sin(elapsed * 47) * 0.032 * settle;
+
+              trapFx.threshold = 0.64;
+              trapFx.bloom = 0.36 + 0.16 * Math.abs(Math.sin(elapsed * 58)) * settle;
+              trapFx.streak = 0.18;
+              trapFx.chromatic = 0.0038;
+              trapFx.vignette = 0.56;
+            } else {
+              // Beat 3: slow crane-up orbit over the brass-carpeted, blood-drenched aftermath
+              const aftElapsed = elapsed - stopAt;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'sentry-turrets', dtSec);
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + 0.55, deathCam.stageZ);
+              chamber.getFallenFocus?.(scratchTarget);
+              scratchTarget.set(
+                T.MathUtils.lerp(deathCam.stageX, scratchTarget.x, craneT),
+                T.MathUtils.lerp(-INTERIOR_HALF + 0.72, scratchTarget.y, craneT),
+                T.MathUtils.lerp(deathCam.stageZ, scratchTarget.z, craneT)
+              );
+              const angle = 0.70 + 0.08 * aftElapsed + 0.18 * (aftElapsed - 0.65 * (1 - Math.exp(-aftElapsed / 0.65)));
+              const radius = T.MathUtils.lerp(5.15, 5.70, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.65, 4.35, craneT),
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+
+              trapFx.threshold = T.MathUtils.lerp(0.64, 0.78, craneT);
+              trapFx.bloom = T.MathUtils.lerp(0.36, 0.22, craneT);
+              trapFx.streak = T.MathUtils.lerp(0.18, 0.07, craneT);
+              trapFx.chromatic = T.MathUtils.lerp(0.0038, 0.0016, craneT);
+              trapFx.vignette = T.MathUtils.lerp(0.56, 0.48, craneT);
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.TURRET_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'hemorrhage-dart') {
+          const strikeAt = TRAP_CUTSCENE_TIMING.DART_STRIKE_AT;
+          const pullAt = TRAP_CUTSCENE_TIMING.DART_PULL_AT;
+          const volleyAt = TRAP_CUTSCENE_TIMING.DART_VOLLEY_AT;
+          const cutAt = TRAP_CUTSCENE_TIMING.DART_CUT_AT;
+          const burstAt = TRAP_CUTSCENE_TIMING.DART_BURST_AT;
+          const orbitStart = burstAt + 0.65;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): real headless explorer looks down at chest dart, reaches with real arm & inspects it
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.42, 0, 1);
+            if (!deathCam.grappleShown && stepT >= 0.98) {
+              deathCam.grappleShown = true;
+              chamber.showFallen(deathCam.stageX, deathCam.stageZ, Math.PI);
+              chamber.setFallenHeadVisible?.(false);
+            }
+            if (deathCam.grappleShown) {
+              chamber.updateFallenPose('grapple', elapsed, 'hemorrhage-dart', dtSec);
+            }
+            let targetPitch = -0.05;
+            let flinch = 0;
+            if (elapsed < strikeAt) {
+              targetPitch = -0.05;
+            } else if (elapsed < pullAt) {
+              const downT = T.MathUtils.smoothstep((elapsed - strikeAt) / 0.35, 0, 1);
+              targetPitch = T.MathUtils.lerp(-0.05, -1.02, downT);
+              flinch = Math.exp(-(elapsed - strikeAt) * 14) * Math.sin(elapsed * 58) * 0.08;
+            } else {
+              const upT = T.MathUtils.smoothstep((elapsed - pullAt) / 0.48, 0, 1);
+              targetPitch = T.MathUtils.lerp(-1.02, -0.34, upT);
+              if (elapsed >= volleyAt) {
+                flinch = Math.sin(elapsed * 66) * 0.055;
+              } else if (elapsed > volleyAt - 0.45) {
+                const gutT = (elapsed - (volleyAt - 0.45)) / 0.45;
+                flinch = Math.sin(elapsed * 62) * 0.022 * gutT;
+              }
+            }
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, deathCam.stageX, stepT) + flinch * 0.4, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.68, stepT) + Math.abs(flinch) * 0.25,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, deathCam.stageZ - 0.42, stepT), -bound, bound)
+            );
+            const yawNorm = ((deathCam.originYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, targetPitch, stepT) + flinch,
+              T.MathUtils.lerp(yawNorm, 0, stepT),
+              flinch * 0.6
+            );
+
+            trapFx.threshold = 0.80;
+            trapFx.bloom = elapsed >= volleyAt ? 0.34 : elapsed >= strikeAt ? 0.24 : 0.20;
+            trapFx.streak = elapsed >= volleyAt ? 0.14 : 0.06;
+            trapFx.chromatic = elapsed >= volleyAt ? 0.0042 : elapsed > volleyAt - 0.45 ? 0.0028 : 0.0014;
+            trapFx.vignette = elapsed >= pullAt ? 0.48 : 0.44;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.88);
+              chamber.setFallenHeadVisible?.(true);
+              chamber.showFallen(deathCam.stageX, deathCam.stageZ, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < orbitStart) {
+              // Beat 2 (Third person): immediate violent swelling & hyperbaric explosion
+              const beatT = (elapsed - cutAt) / Math.max(0.2, orbitStart - cutAt);
+              const popActive = elapsed >= burstAt;
+              const settle = popActive ? 1 - T.MathUtils.smoothstep((elapsed - burstAt) / 0.65, 0, 1) : 0;
+              const shake = popActive ? 0.14 * settle : 0.015 * ((elapsed - cutAt) / Math.max(0.2, burstAt - cutAt));
+              chamber.updateFallenPose('impact', thirdElapsed, 'hemorrhage-dart', dtSec);
+              const focusY = popActive
+                ? T.MathUtils.lerp(2.75, 0.72, T.MathUtils.smoothstep((elapsed - burstAt) / 0.65, 0, 1))
+                : 2.75;
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + focusY, deathCam.stageZ);
+              const angle = 0.25 + beatT * 0.17;
+              const radius = T.MathUtils.lerp(4.65, 5.05, beatT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius + Math.sin(elapsed * 64) * shake, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.75, 2.95, beatT) + Math.cos(elapsed * 55) * shake * 0.7,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = Math.sin(elapsed * 49) * 0.04 * settle;
+
+              trapFx.threshold = popActive ? T.MathUtils.lerp(0.60, 0.78, 1 - settle) : 0.74;
+              trapFx.bloom = popActive ? T.MathUtils.lerp(0.46, 0.24, 1 - settle) : 0.28;
+              trapFx.streak = popActive ? T.MathUtils.lerp(0.22, 0.08, 1 - settle) : 0.10;
+              trapFx.chromatic = popActive ? T.MathUtils.lerp(0.0062, 0.0018, 1 - settle) : 0.0030;
+              trapFx.vignette = popActive ? 0.56 : 0.52;
+            } else {
+              // Beat 3: smooth crane orbit over crimson walls, floor pool, and giblets
+              const aftElapsed = elapsed - orbitStart;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'hemorrhage-dart', dtSec);
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + 0.55, deathCam.stageZ);
+              chamber.getFallenFocus?.(scratchTarget);
+              scratchTarget.set(
+                T.MathUtils.lerp(deathCam.stageX, scratchTarget.x, craneT),
+                T.MathUtils.lerp(-INTERIOR_HALF + 0.72, scratchTarget.y, craneT),
+                T.MathUtils.lerp(deathCam.stageZ, scratchTarget.z, craneT)
+              );
+              const angle = 0.42 + 0.09 * aftElapsed + 0.17 * (aftElapsed - 0.65 * (1 - Math.exp(-aftElapsed / 0.65)));
+              const radius = T.MathUtils.lerp(5.05, 5.65, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.95, 4.35, craneT),
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+
+              trapFx.threshold = T.MathUtils.lerp(0.78, 0.80, craneT);
+              trapFx.bloom = T.MathUtils.lerp(0.24, 0.20, craneT);
+              trapFx.streak = T.MathUtils.lerp(0.08, 0.06, craneT);
+              trapFx.chromatic = T.MathUtils.lerp(0.0018, 0.0014, craneT);
+              trapFx.vignette = T.MathUtils.lerp(0.56, 0.48, craneT);
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.DART_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'vacuum-breach') {
+          const cutAt = TRAP_CUTSCENE_TIMING.VAC_CUT_AT;
+          const extrudeAt = TRAP_CUTSCENE_TIMING.VAC_EXTRUDE_AT;
+          const sealAt = TRAP_CUTSCENE_TIMING.VAC_SEAL_AT;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): hurricane drag straight toward the -Z suction grate lifting boots off the floor
+            const pullT = T.MathUtils.smoothstep(elapsed / cutAt, 0, 1);
+            const shake = 0.03 + 0.09 * pullT;
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, 0, pullT) + Math.sin(elapsed * 54) * shake, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 4.15, pullT * pullT) + Math.cos(elapsed * 47) * shake * 0.6,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, -INTERIOR_HALF + 1.45, pullT * pullT), -bound, bound)
+            );
+            const yawNorm = ((deathCam.originYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, -0.06, pullT),
+              T.MathUtils.lerp(yawNorm, 0, pullT),
+              Math.sin(elapsed * 34) * 0.08 * pullT
+            );
+            trapFx.threshold = 0.78;
+            trapFx.bloom = 0.22 + 0.14 * pullT;
+            trapFx.streak = 0.12 + 0.20 * pullT;
+            trapFx.chromatic = 0.0020 + 0.0040 * pullT;
+            trapFx.vignette = 0.48 + 0.22 * pullT;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.90);
+              // Face-first against the -Z vacuum grate matching Beat 1's dive
+              chamber.showFallen(0, -INTERIOR_HALF + 0.55, Math.PI);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < sealAt) {
+              const extActive = elapsed >= extrudeAt;
+              const beatFrac = (elapsed - cutAt) / Math.max(0.1, sealAt - cutAt);
+              const settle = extActive ? 1 - T.MathUtils.smoothstep((elapsed - (sealAt - 0.4)) / 0.4, 0, 1) : 1;
+              const shake = (extActive ? 0.085 : 0.03) * settle;
+              chamber.updateFallenPose('impact', thirdElapsed, 'vacuum-breach', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + 3.65, -INTERIOR_HALF + 0.55);
+              const angle = T.MathUtils.lerp(0.72, 1.05, beatFrac);
+              const radius = 5.15;
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(angle) * radius + Math.sin(elapsed * 52) * shake, -bound, bound),
+                -INTERIOR_HALF + 3.25 + Math.cos(elapsed * 46) * shake * 0.6,
+                T.MathUtils.clamp(-INTERIOR_HALF + 1.15 + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = Math.sin(elapsed * 38) * 0.025 * settle;
+              trapFx.threshold = 0.72;
+              trapFx.bloom = extActive ? 0.34 : 0.24;
+              trapFx.streak = extActive ? 0.20 : 0.10;
+              trapFx.chromatic = extActive ? 0.0042 : 0.0022;
+              trapFx.vignette = 0.54;
+            } else {
+              const aftElapsed = elapsed - sealAt;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'vacuum-breach', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + T.MathUtils.lerp(3.65, 2.25, craneT), -INTERIOR_HALF + 0.55);
+              const startAngle = 1.05;
+              const angle = startAngle + 0.09 * aftElapsed + 0.17 * (aftElapsed - 0.65 * (1 - Math.exp(-aftElapsed / 0.65)));
+              const radius = T.MathUtils.lerp(5.15, 5.75, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(3.25, 4.15, craneT),
+                T.MathUtils.clamp(-INTERIOR_HALF + 1.15 + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+              trapFx.threshold = T.MathUtils.lerp(0.72, 0.80, craneT);
+              trapFx.bloom = T.MathUtils.lerp(0.34, 0.20, craneT);
+              trapFx.streak = T.MathUtils.lerp(0.20, 0.06, craneT);
+              trapFx.chromatic = T.MathUtils.lerp(0.0042, 0.0014, craneT);
+              trapFx.vignette = T.MathUtils.lerp(0.54, 0.46, craneT);
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.VAC_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'iron-maiden') {
+          const slamAt = TRAP_CUTSCENE_TIMING.MAIDEN_SLAM_AT;
+          const cutAt = TRAP_CUTSCENE_TIMING.MAIDEN_CUT_AT;
+          const openAt = TRAP_CUTSCENE_TIMING.MAIDEN_OPEN_AT;
+          const orbitStart = openAt + 1.15;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person telegraph): look down at glowing floor seam & steam, then whip left/right as spiked iron walls rise
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.42, 0, 1);
+            const lookDownT = elapsed < 0.55
+              ? T.MathUtils.smoothstep(elapsed / 0.28, 0, 1)
+              : 1 - T.MathUtils.smoothstep((elapsed - 0.55) / 0.35, 0, 1);
+            const lookPan = elapsed >= 0.55 ? Math.sin((elapsed - 0.55) * 7.8) * 0.92 : 0;
+            const shake = elapsed >= 0.35 ? 0.028 * Math.sin(elapsed * 52) : 0;
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, deathCam.stageX, stepT) + shake, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.15, stepT) + Math.abs(shake) * 0.5,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, deathCam.stageZ, stepT), -bound, bound)
+            );
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, T.MathUtils.lerp(-0.08, -0.68, lookDownT), stepT),
+              T.MathUtils.lerp(deathCam.originYaw, lookPan, stepT),
+              shake * 0.5
+            );
+            trapFx.threshold = 0.80;
+            trapFx.bloom = 0.22 + 0.08 * lookDownT;
+            trapFx.streak = 0.06;
+            trapFx.chromatic = 0.0018;
+            trapFx.vignette = 0.48;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.86);
+              chamber.showFallen(deathCam.stageX, deathCam.stageZ, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < orbitStart) {
+              // Beat 2 (Third person): watch wide-open spiked clamshell swing shut, SLAM, shudder & leak blood, then open & flop corpse
+              const isOpen = elapsed >= openAt;
+              const isSealed = elapsed >= slamAt && !isOpen;
+              const slamShock = isSealed ? Math.exp(-(elapsed - slamAt) * 4.2) * 0.14 : 0;
+              const shudder = isSealed ? Math.sin(elapsed * 48) * (0.042 + slamShock) : 0;
+              const beatFrac = (elapsed - cutAt) / Math.max(0.1, orbitStart - cutAt);
+              chamber.updateFallenPose('impact', thirdElapsed, 'iron-maiden', dtSec);
+              const focusY = isOpen
+                ? T.MathUtils.lerp(2.65, 0.85, T.MathUtils.smoothstep((elapsed - openAt) / 0.9, 0, 1))
+                : 2.65;
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + focusY, deathCam.stageZ);
+              const angle = T.MathUtils.lerp(0.32, 0.62, beatFrac);
+              const radius = 5.65;
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius + shudder, -bound, bound),
+                -INTERIOR_HALF + 2.85 + Math.cos(elapsed * 42) * Math.abs(shudder) * 0.6,
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = slamShock * Math.sin(elapsed * 44) * 0.22;
+              trapFx.threshold = isSealed ? 0.72 : 0.78;
+              trapFx.bloom = isSealed ? 0.28 : 0.22;
+              trapFx.streak = isSealed ? 0.12 : 0.06;
+              trapFx.chromatic = isSealed ? 0.0028 + slamShock * 0.015 : 0.0018;
+              trapFx.vignette = 0.50;
+            } else {
+              const aftElapsed = elapsed - orbitStart;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'iron-maiden', dtSec);
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + 0.55, deathCam.stageZ);
+              chamber.getFallenFocus?.(scratchTarget);
+              scratchTarget.set(
+                T.MathUtils.lerp(deathCam.stageX, scratchTarget.x, craneT),
+                T.MathUtils.lerp(-INTERIOR_HALF + 0.85, scratchTarget.y, craneT),
+                T.MathUtils.lerp(deathCam.stageZ, scratchTarget.z, craneT)
+              );
+              const startAngle = 0.62;
+              const angle = startAngle + 0.07 * aftElapsed + 0.19 * (aftElapsed - 0.65 * (1 - Math.exp(-aftElapsed / 0.65)));
+              const radius = T.MathUtils.lerp(5.65, 5.80, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.85, 4.25, craneT),
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.20;
+              trapFx.streak = 0.05;
+              trapFx.chromatic = 0.0014;
+              trapFx.vignette = 0.46;
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.MAIDEN_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'locust-swarm') {
+          const cutAt = TRAP_CUTSCENE_TIMING.SWARM_CUT_AT;
+          const retreatEnd = TRAP_CUTSCENE_TIMING.SWARM_RETREAT_END;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): vents erupt and metallic micro-swarm spirals up across the lens
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.5, 0, 1);
+            const panic = elapsed / cutAt;
+            const shake = 0.015 + 0.045 * panic;
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, deathCam.stageX, stepT) + Math.sin(elapsed * 48) * shake, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.15, stepT) + Math.cos(elapsed * 41) * shake * 0.6,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, deathCam.stageZ, stepT), -bound, bound)
+            );
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, -0.32 + Math.sin(elapsed * 6.5) * 0.24 * panic, stepT),
+              deathCam.originYaw + Math.sin(elapsed * 5.2) * 0.72 * panic,
+              Math.sin(elapsed * 31) * 0.05 * panic
+            );
+            trapFx.threshold = 0.78;
+            trapFx.bloom = 0.20;
+            trapFx.streak = 0.08;
+            trapFx.chromatic = 0.0020 + 0.003 * panic;
+            trapFx.vignette = T.MathUtils.lerp(0.48, 0.74, panic);
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.88);
+              chamber.showFallen(deathCam.stageX, deathCam.stageZ, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < retreatEnd) {
+              const dropT = T.MathUtils.smoothstep((elapsed - (cutAt + 2.0)) / 0.85, 0, 1);
+              chamber.updateFallenPose('impact', thirdElapsed, 'locust-swarm', dtSec);
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + T.MathUtils.lerp(2.95, 0.72, dropT), deathCam.stageZ);
+              const angle = 0.45 + (elapsed - cutAt) * 0.14;
+              const radius = 5.45;
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.95, 2.75, dropT),
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+              trapFx.threshold = 0.78;
+              trapFx.bloom = 0.22;
+              trapFx.streak = 0.08;
+              trapFx.chromatic = 0.0022;
+              trapFx.vignette = 0.52;
+            } else {
+              const aftElapsed = elapsed - retreatEnd;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'locust-swarm', dtSec);
+              scratchTarget.set(deathCam.stageX, -INTERIOR_HALF + 0.55, deathCam.stageZ);
+              chamber.getFallenFocus?.(scratchTarget);
+              scratchTarget.set(
+                T.MathUtils.lerp(deathCam.stageX, scratchTarget.x, craneT),
+                T.MathUtils.lerp(-INTERIOR_HALF + 0.72, scratchTarget.y, craneT),
+                T.MathUtils.lerp(deathCam.stageZ, scratchTarget.z, craneT)
+              );
+              const startAngle = 0.45 + (retreatEnd - cutAt) * 0.14;
+              const angle = startAngle + 0.14 * aftElapsed + 0.12 * (aftElapsed - 0.65 * (1 - Math.exp(-aftElapsed / 0.65)));
+              const radius = T.MathUtils.lerp(5.45, 5.75, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(scratchTarget.x + Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.75, 4.25, craneT),
+                T.MathUtils.clamp(scratchTarget.z + Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.20;
+              trapFx.streak = 0.05;
+              trapFx.chromatic = 0.0014;
+              trapFx.vignette = 0.46;
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.SWARM_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'mangle-rollers') {
+          const hoistEnd = TRAP_CUTSCENE_TIMING.MANGLE_HOIST_END;
+          const cutAt = TRAP_CUTSCENE_TIMING.MANGLE_CUT_AT;
+          const grindEnd = TRAP_CUTSCENE_TIMING.MANGLE_GRIND_END;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): watch real wrists get chained & hoisted overhead before cutting wide
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.42, 0, 1);
+            if (!deathCam.grappleShown && stepT >= 0.98) {
+              deathCam.grappleShown = true;
+              chamber.showFallen(0, 0, Math.PI);
+              chamber.setFallenHeadVisible?.(false);
+            }
+            if (deathCam.grappleShown) {
+              chamber.updateFallenPose('grapple', elapsed, 'mangle-rollers', dtSec);
+            }
+            const hoistT = elapsed < 0.55 ? 0 : T.MathUtils.smoothstep((elapsed - 0.55) / Math.max(0.1, hoistEnd - 0.55), 0, 1);
+            const lookUpT = T.MathUtils.smoothstep(elapsed / 0.35, 0, 1);
+            const pitchTarget = T.MathUtils.lerp(deathCam.originPitch, 0.62, lookUpT);
+            const shake = 0.012 + 0.030 * hoistT;
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, 0, stepT) + Math.sin(elapsed * 46) * shake, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.52, stepT) + 2.45 * hoistT + Math.cos(elapsed * 39) * shake * 0.4,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, -0.18, stepT), -bound, bound)
+            );
+            const yawNorm = ((deathCam.originYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+            eye.rotation.set(
+              pitchTarget,
+              T.MathUtils.lerp(yawNorm, 0, stepT),
+              Math.sin(elapsed * 29) * 0.028 * hoistT
+            );
+            trapFx.threshold = 0.78;
+            trapFx.bloom = 0.22 + 0.10 * hoistT;
+            trapFx.streak = 0.08 + 0.10 * hoistT;
+            trapFx.chromatic = 0.0018 + 0.0020 * hoistT;
+            trapFx.vignette = 0.48 + 0.14 * hoistT;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.90);
+              chamber.setFallenHeadVisible?.(true);
+              chamber.showFallen(0, 0, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < grindEnd) {
+              // Beat 2 (Third person): wide tableau framing dangling explorer, dropping floor hatch, rising rollers, then lowering crunch
+              const beatFrac = (elapsed - cutAt) / Math.max(0.1, grindEnd - cutAt);
+              const grindStart = TRAP_CUTSCENE_TIMING.MANGLE_GRIND_START;
+              const grindFrac = elapsed < grindStart ? 0 : T.MathUtils.smoothstep((elapsed - grindStart) / Math.max(0.1, grindEnd - grindStart), 0, 1);
+              const grindActive = elapsed >= grindStart;
+              const settle = grindActive ? 1 - T.MathUtils.smoothstep((elapsed - (grindEnd - 0.45)) / 0.45, 0, 1) : 0.25;
+              const shake = (grindActive ? 0.072 : 0.024) * settle;
+              chamber.updateFallenPose('impact', thirdElapsed, 'mangle-rollers', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + T.MathUtils.lerp(2.85, 0.85, grindFrac), 0);
+              const angle = T.MathUtils.lerp(0.38, 0.78, beatFrac);
+              const radius = T.MathUtils.lerp(6.25, 5.25, grindFrac);
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(angle) * radius + Math.sin(elapsed * 52) * shake, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(3.85, 2.55, grindFrac) + Math.cos(elapsed * 45) * shake * 0.6,
+                T.MathUtils.clamp(Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = grindActive ? Math.sin(elapsed * 44) * 0.028 * settle : 0;
+              trapFx.threshold = grindActive ? 0.70 : 0.76;
+              trapFx.bloom = grindActive ? 0.30 : 0.24;
+              trapFx.streak = grindActive ? 0.16 : 0.08;
+              trapFx.chromatic = grindActive ? 0.0032 : 0.0020;
+              trapFx.vignette = 0.52;
+            } else {
+              const aftElapsed = elapsed - grindEnd;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'mangle-rollers', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + T.MathUtils.lerp(0.85, 0.50, craneT), 0);
+              const angle = 0.78 + 0.10 * aftElapsed + 0.16 * (aftElapsed - 0.65 * (1 - Math.exp(-aftElapsed / 0.65)));
+              const radius = T.MathUtils.lerp(5.25, 5.75, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(2.55, 4.35, craneT),
+                T.MathUtils.clamp(Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+              trapFx.threshold = T.MathUtils.lerp(0.70, 0.80, craneT);
+              trapFx.bloom = T.MathUtils.lerp(0.30, 0.20, craneT);
+              trapFx.streak = T.MathUtils.lerp(0.16, 0.06, craneT);
+              trapFx.chromatic = T.MathUtils.lerp(0.0032, 0.0014, craneT);
+              trapFx.vignette = T.MathUtils.lerp(0.52, 0.46, craneT);
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.MANGLE_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'kinetic-railgun') {
+          const cutAt = TRAP_CUTSCENE_TIMING.RAIL_CUT_AT;
+          const fireAt = TRAP_CUTSCENE_TIMING.RAIL_FIRE_AT;
+          const orbitStart = TRAP_CUTSCENE_TIMING.RAIL_COLLAPSE_AT + 0.90;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): stare straight down the charging blue twin-rail barrel
+            const stepT = T.MathUtils.smoothstep(elapsed / 0.5, 0, 1);
+            const chargeT = elapsed / cutAt;
+            const shake = 0.012 + 0.032 * chargeT;
+            eye.position.set(
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originX, 0, stepT) + Math.sin(elapsed * 58) * shake, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 5.15, stepT) + Math.cos(elapsed * 47) * shake * 0.5,
+              T.MathUtils.clamp(T.MathUtils.lerp(deathCam.originZ, 0, stepT), -bound, bound)
+            );
+            const yawNorm = ((deathCam.originYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+            eye.rotation.set(
+              T.MathUtils.lerp(deathCam.originPitch, -0.06, stepT),
+              T.MathUtils.lerp(yawNorm, 0, stepT),
+              0
+            );
+            trapFx.threshold = 0.72;
+            trapFx.bloom = 0.24 + 0.36 * chargeT;
+            trapFx.streak = 0.14 + 0.20 * chargeT;
+            trapFx.chromatic = 0.0020 + 0.0038 * chargeT;
+            trapFx.vignette = 0.46;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.92);
+              chamber.showFallen(0, 0, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < orbitStart) {
+              const fired = elapsed >= fireAt;
+              const blastShock = fired ? Math.exp(-(elapsed - fireAt) * 4.5) * 0.18 : 0;
+              const dropT = T.MathUtils.smoothstep((elapsed - TRAP_CUTSCENE_TIMING.RAIL_COLLAPSE_AT) / 0.75, 0, 1);
+              chamber.updateFallenPose('impact', thirdElapsed, 'kinetic-railgun', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + T.MathUtils.lerp(3.75, 0.85, dropT), 0);
+              const angle = 0.42 + (elapsed - cutAt) * 0.08;
+              const radius = 5.15;
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(angle) * radius + Math.sin(elapsed * 58) * blastShock, -bound, bound),
+                -INTERIOR_HALF + 3.75 + Math.cos(elapsed * 49) * blastShock * 0.7,
+                T.MathUtils.clamp(Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = blastShock * Math.sin(elapsed * 52) * 0.25;
+              trapFx.threshold = fired ? 0.56 : 0.74;
+              trapFx.bloom = fired ? 0.28 + blastShock * 2.2 : 0.34;
+              trapFx.streak = fired ? 0.16 + blastShock * 1.4 : 0.18;
+              trapFx.chromatic = fired ? 0.0024 + blastShock * 0.025 : 0.0028;
+              trapFx.vignette = 0.48;
+            } else {
+              const aftElapsed = elapsed - orbitStart;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'kinetic-railgun', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + 0.55, 0);
+              chamber.getFallenFocus?.(scratchTarget);
+              chamber.setTrapTarget(scratchTarget.x, scratchTarget.z, 0);
+              scratchTarget.set(
+                T.MathUtils.lerp(0, scratchTarget.x, craneT),
+                T.MathUtils.lerp(-INTERIOR_HALF + 0.85, scratchTarget.y, craneT),
+                T.MathUtils.lerp(0, scratchTarget.z, craneT)
+              );
+              const startAngle = 0.42 + (orbitStart - cutAt) * 0.08;
+              const angle = startAngle + 0.08 * aftElapsed + 0.18 * (aftElapsed - 0.65 * (1 - Math.exp(-aftElapsed / 0.65)));
+              const radius = T.MathUtils.lerp(5.15, 5.75, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(3.75, 4.35, craneT),
+                T.MathUtils.clamp(Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.22;
+              trapFx.streak = 0.06;
+              trapFx.chromatic = 0.0014;
+              trapFx.vignette = 0.46;
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.RAIL_OVERLAY_AT) {
+            deathCam.overlayShown = true;
+            trapOverlay.hidden = false;
+          }
+        } else if (deathCam.trapType === 'centrifuge-room') {
+          const cutAt = TRAP_CUTSCENE_TIMING.CENT_CUT_AT;
+          const brakeEnd = TRAP_CUTSCENE_TIMING.CENT_BRAKE_END;
+
+          if (elapsed < cutAt) {
+            // Beat 1 (First person): watch curved steel barrel staves assimilate before high-G spin pins camera outward
+            const spinT = T.MathUtils.smoothstep(elapsed / cutAt, 0, 1);
+            const flingT = elapsed < 0.55 ? 0 : T.MathUtils.smoothstep((elapsed - 0.55) / (cutAt - 0.55), 0, 1);
+            const r = 4.15 * flingT;
+            const ang = elapsed * (1.2 + spinT * 5.2);
+            eye.position.set(
+              T.MathUtils.clamp(Math.cos(ang) * r, -bound, bound),
+              T.MathUtils.lerp(deathCam.originY, -INTERIOR_HALF + 4.85, spinT),
+              T.MathUtils.clamp(Math.sin(ang) * r, -bound, bound)
+            );
+            eye.rotation.set(0.05, -ang, 0.24 * flingT);
+            trapFx.threshold = 0.74;
+            trapFx.bloom = 0.22 + 0.16 * spinT;
+            trapFx.streak = 0.12 + 0.24 * spinT;
+            trapFx.chromatic = 0.0020 + 0.0040 * spinT;
+            trapFx.vignette = 0.48 + 0.22 * spinT;
+          } else {
+            if (!deathCam.cutGlitchFired) {
+              deathCam.cutGlitchFired = true;
+              pipeline.triggerGlitch(0.88);
+              chamber.showFallen(0, 0, 0);
+            }
+            const thirdElapsed = elapsed - cutAt;
+            if (elapsed < brakeEnd) {
+              // Beat 2 (Third person): inside-barrel tracking angle following the live tumbling ragdoll around the steel drum
+              const spinning = elapsed < TRAP_CUTSCENE_TIMING.CENT_PEAK_END;
+              chamber.updateFallenPose('impact', thirdElapsed, 'centrifuge-room', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + (spinning ? 2.8 : 0.85), 0);
+              chamber.getFallenFocus?.(scratchTarget);
+              if (!spinning) {
+                chamber.setTrapTarget(scratchTarget.x, scratchTarget.z, 0);
+              }
+              const camAng = 0.35 + (elapsed - cutAt) * 0.25;
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(camAng) * 3.65, -bound, bound),
+                -INTERIOR_HALF + 3.6,
+                T.MathUtils.clamp(Math.cos(camAng) * 3.65, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = spinning ? 0.12 : 0;
+              trapFx.threshold = 0.74;
+              trapFx.bloom = spinning ? 0.28 : 0.22;
+              trapFx.streak = spinning ? 0.24 : 0.08;
+              trapFx.chromatic = spinning ? 0.0038 : 0.0018;
+              trapFx.vignette = 0.50;
+            } else {
+              const aftElapsed = elapsed - brakeEnd;
+              const craneT = T.MathUtils.smoothstep(aftElapsed / 1.4, 0, 1);
+              chamber.updateFallenPose('fallen', thirdElapsed, 'centrifuge-room', dtSec);
+              scratchTarget.set(0, -INTERIOR_HALF + 0.55, 0);
+              chamber.getFallenFocus?.(scratchTarget);
+              chamber.setTrapTarget(scratchTarget.x, scratchTarget.z, 0);
+              const startAngle = 0.35 + (brakeEnd - cutAt) * 0.25;
+              const angle = startAngle + 0.25 * aftElapsed;
+              const radius = T.MathUtils.lerp(3.65, 4.65, craneT);
+              eye.position.set(
+                T.MathUtils.clamp(Math.sin(angle) * radius, -bound, bound),
+                -INTERIOR_HALF + T.MathUtils.lerp(3.6, 4.4, craneT),
+                T.MathUtils.clamp(Math.cos(angle) * radius, -bound, bound)
+              );
+              eye.lookAt(scratchTarget);
+              eye.rotation.z = 0;
+              trapFx.threshold = 0.80;
+              trapFx.bloom = 0.20;
+              trapFx.streak = 0.06;
+              trapFx.chromatic = 0.0014;
+              trapFx.vignette = 0.46;
+            }
+          }
+
+          if (!deathCam.overlayShown && elapsed >= TRAP_CUTSCENE_TIMING.CENT_OVERLAY_AT) {
             deathCam.overlayShown = true;
             trapOverlay.hidden = false;
           }

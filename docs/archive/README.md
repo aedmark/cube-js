@@ -61,3 +61,7 @@ Drew the inner shell around the starting lattice and full motion view. The 15-fo
 ### Session 15: 2026-12-04: One-exit presentation
 
 Read the supplied *The Cube design* document and added the cyclic code example to the unified presentation. The tour uses real simulation frames for the coordinated shift, locked docking, and open alignment. See P5-01 and D-013.
+
+### Session 16: 2026-12-04: Adopt the design scale
+
+Applied D-014 to the shared room pitch, panel planes, shell boundary, and readouts. The tour identifies the design document as the source for the worked room code.

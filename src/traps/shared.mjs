@@ -47,7 +47,66 @@ export const TRAP_CUTSCENE_TIMING = Object.freeze({
   LASER_COLLAPSE_AT: 3.15,
   LASER_OVERLAY_AT: 7.80,
   SONIC_EXPLODE_AT: 1.05,
-  SONIC_RAGDOLL_AT: 1.48
+  SONIC_RAGDOLL_AT: 1.48,
+  FLOOD_CUT_AT: 7.60,
+  FLOOD_DRAIN_START: 9.45,
+  FLOOD_DRAIN_END: 12.45,
+  FLOOD_OVERLAY_AT: 12.95,
+  SPHERE_LUNGE_AT: 3.45,
+  SPHERE_LATCH_AT: 3.85,
+  SPHERE_CUT_AT: 4.95,
+  SPHERE_DETACH_AT: 6.75,
+  SPHERE_OVERLAY_AT: 8.40,
+  GAMMA_DROP_START: 0.70,
+  GAMMA_OPEN_AT: 2.05,
+  GAMMA_FLASH_AT: 2.85,
+  GAMMA_CUT_AT: 2.95,
+  GAMMA_COOL_START: 5.20,
+  GAMMA_OVERLAY_AT: 7.40,
+  ABYSS_CUT_AT: 4.15,
+  ABYSS_PLUMMET_AT: 5.55,
+  ABYSS_RESEAL_START: 8.10,
+  ABYSS_OVERLAY_AT: 11.40,
+  TURRET_FIRE_START: 1.65,
+  TURRET_CUT_AT: 1.85,
+  TURRET_DROP_AT: 3.55,
+  TURRET_STOP_AT: 5.45,
+  TURRET_OVERLAY_AT: 7.40,
+  DART_STRIKE_AT: 0.55,
+  DART_PULL_AT: 1.35,
+  DART_VOLLEY_AT: 2.85,
+  DART_CUT_AT: 3.10,
+  DART_BURST_AT: 4.45,
+  DART_OVERLAY_AT: 6.50,
+  VAC_CUT_AT: 2.35,
+  VAC_EXTRUDE_AT: 2.95,
+  VAC_BONES_AT: 4.35,
+  VAC_SEAL_AT: 6.15,
+  VAC_OVERLAY_AT: 7.80,
+  MAIDEN_RISE_END: 1.25,
+  MAIDEN_CUT_AT: 1.35,
+  MAIDEN_SLAM_AT: 2.75,
+  MAIDEN_OPEN_AT: 4.45,
+  MAIDEN_OVERLAY_AT: 6.90,
+  SWARM_CUT_AT: 2.15,
+  SWARM_STRIP_END: 4.55,
+  SWARM_RETREAT_END: 5.85,
+  SWARM_OVERLAY_AT: 7.20,
+  MANGLE_HOIST_END: 1.65,
+  MANGLE_CUT_AT: 1.85,
+  MANGLE_HATCH_DROP_AT: 2.15,
+  MANGLE_SPIN_AT: 3.45,
+  MANGLE_GRIND_START: 4.15,
+  MANGLE_GRIND_END: 6.95,
+  MANGLE_OVERLAY_AT: 8.60,
+  RAIL_CUT_AT: 1.95,
+  RAIL_FIRE_AT: 2.35,
+  RAIL_COLLAPSE_AT: 3.45,
+  RAIL_OVERLAY_AT: 6.20,
+  CENT_CUT_AT: 2.15,
+  CENT_PEAK_END: 4.55,
+  CENT_BRAKE_END: 5.35,
+  CENT_OVERLAY_AT: 7.20
 });
 
 export const VORTEX_IMPALE_TIMES = Object.freeze([1.15, 1.38, 1.60, 1.82, 2.05, 2.28, 2.52, 2.75, 2.98, 3.22]);
@@ -66,6 +125,30 @@ export function computeFerroHoverY(elapsed) {
   }
   const retT = clamp01((elapsed - retStart) / (retDur + 0.25));
   return lerp(0.20, 0.35, smooth01(retT));
+}
+
+export function computeSentinelSpherePos(elapsed, out) {
+  const lungeAt = TRAP_CUTSCENE_TIMING.SPHERE_LUNGE_AT;
+  const latchAt = TRAP_CUTSCENE_TIMING.SPHERE_LATCH_AT;
+  const headY = -HALF + 5.15;
+  if (elapsed < 2.90) {
+    const sx = Math.sin(elapsed * 2.55) * 4.5;
+    const sy = -HALF + 4.9 + Math.sin(elapsed * 5.1) * 1.45;
+    const sz = 3.2 + Math.cos(elapsed * 2.55) * 2.1;
+    out.set(sx, sy, sz);
+  } else if (elapsed < lungeAt) {
+    const t0 = 2.90;
+    const u = smooth01((elapsed - t0) / (lungeAt - t0));
+    const sx0 = Math.sin(t0 * 2.55) * 4.5;
+    const sy0 = -HALF + 4.9 + Math.sin(t0 * 5.1) * 1.45;
+    const sz0 = 3.2 + Math.cos(t0 * 2.55) * 2.1;
+    const vib = Math.sin(elapsed * 52) * 0.04 * u;
+    out.set(lerp(sx0, 0, u) + vib, lerp(sy0, -HALF + 5.20, u) + Math.cos(elapsed * 46) * 0.03 * u, lerp(sz0, 3.6, u));
+  } else {
+    const u = smooth01((elapsed - lungeAt) / Math.max(0.05, latchAt - lungeAt));
+    out.set(0, lerp(-HALF + 5.20, headY, u), lerp(3.6, 0.68, u));
+  }
+  return out;
 }
 
 export const PENDULUM_SUSPEND_Y = 2.65;

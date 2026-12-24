@@ -147,6 +147,26 @@ test('createFallenFigure exposes ragdoll-driven articulated segments and burns o
   assert.ok(segments.pelvisSeg.position.y < 1.0, `expected shrapnel-vortex ragdoll dropped onto floor after tornado stops, got ${segments.pelvisSeg.position.y}`);
 
   resetPose();
+  const floodDt = 1 / 60;
+  for (let f = 0; f < Math.ceil(0.70 / floodDt); f++) {
+    setPose('impact', 0, 'flood-chamber', floodDt);
+  }
+  assert.ok(segments.pelvisSeg.position.y > 4.0, `expected flood-chamber drowned ragdoll floating like a dead fish, got ${segments.pelvisSeg.position.y}`);
+  for (let f = 0; f < Math.ceil((1.45 - 0.70) / floodDt); f++) {
+    setPose('fallen', 0, 'flood-chamber', floodDt);
+  }
+  const midDrainY = segments.pelvisSeg.position.y;
+  assert.ok(midDrainY > 1.2 && midDrainY < 6.8, `expected flood-chamber body drifting down mid-drain, got ${midDrainY}`);
+  for (let f = 0; f < Math.ceil((2.60 - 1.45) / floodDt); f++) {
+    setPose('fallen', 0, 'flood-chamber', floodDt);
+  }
+  assert.ok(segments.pelvisSeg.position.y < 1.0, `expected flood-chamber corpse left on floor after drain, got ${segments.pelvisSeg.position.y}`);
+
+  resetPose();
+  setPose('impact', 0.5, 'gamma-pulse');
+  assert.equal(getEffectState().skeletonVisible, true, 'expected gamma-pulse flesh vaporized to glowing skeleton almost instantly');
+
+  resetPose();
   setPose('impact', 1.8, 'ferrofluid-orb');
   assert.equal(getEffectState().severed, false, 'ferrofluid-orb should keep explorer pinned intact on spikes during impact');
   assert.ok(segments.pelvisSeg.position.y > 2.5, `expected pinned upright ferrofluid-orb pelvis height > 2.5 ft while bleeding, got ${segments.pelvisSeg.position.y}`);
@@ -320,9 +340,21 @@ test('createTrapRig progresses across telegraph, impact, and aftermath without D
       assert.equal(rig.isTurretVisible(), false, 'sentry turrets should remain hidden until triggered');
     } else if (trapType === 'hemorrhage-dart') {
       assert.equal(rig.isDartVisible(), false, 'hemorrhage dart should remain hidden until triggered');
+    } else if (trapType === 'vacuum-breach') {
+      assert.equal(rig.isVacVisible(), false, 'vacuum breach should remain hidden until triggered');
+    } else if (trapType === 'iron-maiden') {
+      assert.equal(rig.isMaidenVisible(), false, 'iron maiden should remain hidden until triggered');
+    } else if (trapType === 'locust-swarm') {
+      assert.equal(rig.isSwarmVisible(), false, 'locust swarm should remain hidden until triggered');
+    } else if (trapType === 'mangle-rollers') {
+      assert.equal(rig.isMangleVisible(), false, 'mangle rollers should remain hidden until triggered');
+    } else if (trapType === 'kinetic-railgun') {
+      assert.equal(rig.isRailVisible(), false, 'kinetic railgun should remain hidden until triggered');
+    } else if (trapType === 'centrifuge-room') {
+      assert.equal(rig.isCentVisible(), false, 'centrifuge room should remain hidden until triggered');
     }
     rig.trigger(1000);
-    if (['flamethrower', 'acid-spray', 'tesla-arc', 'ferrofluid-orb', 'chain-hooks', 'pendulum-scythes', 'shrapnel-vortex', 'needle-loom', 'floor-maw', 'sentinel-sphere', 'sentry-turrets', 'hemorrhage-dart'].includes(trapType)) {
+    if (['flamethrower', 'acid-spray', 'tesla-arc', 'ferrofluid-orb', 'chain-hooks', 'pendulum-scythes', 'shrapnel-vortex', 'needle-loom', 'floor-maw', 'sentinel-sphere', 'sentry-turrets', 'hemorrhage-dart', 'iron-maiden', 'locust-swarm'].includes(trapType)) {
       rig.setTargetPose(2.4, -1.9, 0.5);
     }
     rig.update(1000 + TRAP_CUTSCENE_TIMING.TELEGRAPH_END * 500);
@@ -568,35 +600,89 @@ test('createTrapRig progresses across telegraph, impact, and aftermath without D
       assert.ok(rig.getMawDropDepth() < 0.2, `expected counter-auger retracted back to ceiling, got ${rig.getMawDropDepth()}`);
       assert.ok(rig.getMawBloodOpacity() > 0.4, `expected spreading maw blood pool in aftermath, got ${rig.getMawBloodOpacity()}`);
     } else if (trapType === 'flood-chamber') {
-      assert.ok(rig.getFloodLevel() > 0.7, `expected rising flood level during impact, got ${rig.getFloodLevel()}`);
-      rig.update(1000 + (TRAP_CUTSCENE_TIMING.IMPACT_END + 2.4) * 1000);
+      rig.update(1000 + 0.40 * 1000);
+      assert.equal(rig.getFloodLevel(), 0, 'floor should stay dry before corner waterfalls hit the ground');
+      rig.update(1000 + 2.0 * 1000);
+      assert.ok(rig.getFloodLevel() > 0 && rig.getFloodLevel() < 0.20, `expected shallow pooling while watching waterfalls pour, got ${rig.getFloodLevel()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.FLOOD_CUT_AT - 0.5) * 1000);
+      assert.ok(rig.getFloodLevel() > 0.85, `expected full flood chamber before cut, got ${rig.getFloodLevel()}`);
+      rig.root.traverse(obj => {
+        if (!obj.isInstancedMesh) return;
+        let vis = true;
+        for (let cur = obj; cur; cur = cur.parent) {
+          if (!cur.visible) {
+            vis = false;
+            break;
+          }
+        }
+        if (vis) {
+          assert.equal(obj.frustumCulled, false, 'dynamic flood instanced meshes should disable frustum culling');
+        }
+      });
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.FLOOD_DRAIN_END + 0.25) * 1000);
       assert.ok(rig.getFloodLevel() < 0.2, `expected drained flood chamber in aftermath, got ${rig.getFloodLevel()}`);
     } else if (trapType === 'sentinel-sphere') {
-      assert.equal(rig.isSphereLatched(), true, 'expected sentinel sphere latched during impact');
-      assert.ok(rig.getSphereSprayIntensity() > 0.5, `expected arterial exhaust jet during impact, got ${rig.getSphereSprayIntensity()}`);
-      rig.update(1000 + (TRAP_CUTSCENE_TIMING.IMPACT_END + 1.5) * 1000);
+      rig.update(1000 + 2.0 * 1000);
+      assert.equal(rig.isSphereLatched(), false, 'expected sentinel sphere still swooping before SPHERE_LATCH_AT');
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.SPHERE_LATCH_AT + 0.8) * 1000);
+      assert.equal(rig.isSphereLatched(), true, 'expected sentinel sphere latched during drilling');
+      assert.ok(rig.getSphereSprayIntensity() > 0.5, `expected arterial exhaust jet during drilling, got ${rig.getSphereSprayIntensity()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.SPHERE_DETACH_AT + 1.5) * 1000);
       assert.equal(rig.isSphereLatched(), false, 'expected sentinel sphere detached in aftermath');
       assert.ok(rig.getSphereSprayIntensity() < 0.2, `expected exhaust spray faded in aftermath, got ${rig.getSphereSprayIntensity()}`);
     } else if (trapType === 'gamma-pulse') {
-      assert.ok(rig.getGammaDose() > 0.75, `expected high Cherenkov radiation dose during impact, got ${rig.getGammaDose()}`);
-      rig.update(1000 + (TRAP_CUTSCENE_TIMING.IMPACT_END + 2.2) * 1000);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.GAMMA_FLASH_AT + 0.5) * 1000);
+      assert.ok(rig.getGammaDose() > 0.75, `expected high Cherenkov radiation dose during flash, got ${rig.getGammaDose()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.GAMMA_COOL_START + 2.2) * 1000);
       assert.ok(rig.getGammaDose() < 0.35, `expected decaying radiation afterglow in aftermath, got ${rig.getGammaDose()}`);
     } else if (trapType === 'abyss-drop') {
-      assert.ok(rig.getAbyssDropDepth() > 0.7, `expected deep slab drop during impact, got ${rig.getAbyssDropDepth()}`);
-      rig.update(1000 + (TRAP_CUTSCENE_TIMING.IMPACT_END + 2.4) * 1000);
-      assert.ok(rig.getAbyssDropDepth() < 0.2, `expected slab resealed in aftermath, got ${rig.getAbyssDropDepth()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.ABYSS_PLUMMET_AT + 0.5) * 1000);
+      assert.ok(rig.getAbyssDropDepth() > 0.7, `expected deep floor opening during plummet, got ${rig.getAbyssDropDepth()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.ABYSS_RESEAL_START + 2.4) * 1000);
+      assert.ok(rig.getAbyssDropDepth() < 0.2, `expected floor resealed in aftermath, got ${rig.getAbyssDropDepth()}`);
     } else if (trapType === 'sentry-turrets') {
       assert.equal(rig.isTurretFiring(), true, 'expected sentry turrets firing during impact');
       assert.ok(rig.getTurretRoundsFired() > 0, `expected rounds fired > 0, got ${rig.getTurretRoundsFired()}`);
       rig.update(1000 + (TRAP_CUTSCENE_TIMING.IMPACT_END + 1.5) * 1000);
       assert.equal(rig.isTurretFiring(), false, 'expected sentry turrets to stop firing in aftermath');
     } else if (trapType === 'hemorrhage-dart') {
-      assert.ok(rig.getDartBloat() > 0.5, `expected progressive hyperbaric bloat at +0.9s, got ${rig.getDartBloat()}`);
-      assert.equal(rig.isDartBurst(), false, 'expected body not burst before +1.05s');
-      rig.update(1000 + (TRAP_CUTSCENE_TIMING.TELEGRAPH_END + 1.3) * 1000);
-      assert.equal(rig.isDartBurst(), true, 'expected hyperbaric burst after +1.05s');
-      rig.update(1000 + (TRAP_CUTSCENE_TIMING.IMPACT_END + 1.6) * 1000);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.DART_CUT_AT + 0.85) * 1000);
+      assert.ok(rig.getDartBloat() > 0.5, `expected progressive hyperbaric bloat before burst, got ${rig.getDartBloat()}`);
+      assert.equal(rig.isDartBurst(), false, 'expected body not burst before DART_BURST_AT');
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.DART_BURST_AT + 0.35) * 1000);
+      assert.equal(rig.isDartBurst(), true, 'expected hyperbaric burst after DART_BURST_AT');
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.DART_BURST_AT + 2.5) * 1000);
       assert.equal(rig.isDartBurst(), true, 'expected burst aftermath puddle to remain');
+    } else if (trapType === 'vacuum-breach') {
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.VAC_EXTRUDE_AT + 0.4) * 1000);
+      assert.equal(rig.isVacExtruding(), true, 'expected vacuum grate extruding during impact');
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.VAC_SEAL_AT + 1.0) * 1000);
+      assert.equal(rig.getVacAperture(), 0, 'expected vacuum iris sealed shut in aftermath');
+    } else if (trapType === 'iron-maiden') {
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.MAIDEN_SLAM_AT + 0.5) * 1000);
+      assert.equal(rig.getMaidenClosure(), 1, 'expected iron maiden sealed during shudder');
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.MAIDEN_OPEN_AT + 1.5) * 1000);
+      assert.equal(rig.getMaidenClosure(), 0, 'expected iron maiden swung open in aftermath');
+    } else if (trapType === 'locust-swarm') {
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.SWARM_CUT_AT + 0.5) * 1000);
+      assert.ok(rig.getSwarmDensity() > 0.8, `expected active swarm density, got ${rig.getSwarmDensity()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.SWARM_RETREAT_END + 0.5) * 1000);
+      assert.equal(rig.getSwarmDensity(), 0, 'expected swarm retreated into vents in aftermath');
+    } else if (trapType === 'mangle-rollers') {
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.MANGLE_GRIND_START + 0.5) * 1000);
+      assert.ok(rig.getMangleSpeed() > 0.9, `expected rollers near full grinding speed, got ${rig.getMangleSpeed()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.MANGLE_GRIND_END + 2.0) * 1000);
+      assert.equal(rig.getMangleSpeed(), 0, 'expected rollers stopped in aftermath');
+    } else if (trapType === 'kinetic-railgun') {
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.RAIL_FIRE_AT - 0.2) * 1000);
+      assert.equal(rig.isRailFired(), false, 'expected railgun charging before RAIL_FIRE_AT');
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.RAIL_FIRE_AT + 0.3) * 1000);
+      assert.equal(rig.isRailFired(), true, 'expected railgun fired after RAIL_FIRE_AT');
+    } else if (trapType === 'centrifuge-room') {
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.CENT_CUT_AT + 0.5) * 1000);
+      assert.ok(rig.getCentSpinRate() > 0.8, `expected high spin rate, got ${rig.getCentSpinRate()}`);
+      rig.update(1000 + (TRAP_CUTSCENE_TIMING.CENT_BRAKE_END + 0.5) * 1000);
+      assert.equal(rig.getCentSpinRate(), 0, 'expected centrifuge stopped in aftermath');
     } else if (trapType === 'spike-array') {
       assert.ok(rig.getSpikeMeanExtension() > 0.8, `expected extended spikes during impact, got ${rig.getSpikeMeanExtension()}`);
       rig.update(1000 + (TRAP_CUTSCENE_TIMING.SPIKE_RETRACT_START + TRAP_CUTSCENE_TIMING.SPIKE_RETRACT_DURATION + 0.8) * 1000);
